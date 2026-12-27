@@ -1,4 +1,4 @@
-/* Salle et synthèse. Seuls le portail et l'arrivée des cartes sont animés. */
+/* Salle d'attente et scènes de synthèse. */
 body.gm-playing #gm-scene,
 #gm-reveal,
 #gm-room { z-index: 2147483000; }
@@ -10,7 +10,7 @@ body .gm-volpop { z-index: 2147483010; }
 body #gm-invites { z-index: 2147482900; right: min(320px, 5vw); max-width: min(460px, 92vw); }
 body .gm-invite { border-radius: 6px; border-color: #9dcaff5c; background: #0c1932; font-size: 14px; }
 body .gm-invite > div { min-width: 0; overflow-wrap: anywhere; }
-body .gm-invite button { width: auto; flex: none; font-size: 13px; border-radius: 4px; background: #acf1ff; }
+body .gm-invite button { width: auto; flex: none; font-size: 13px; border-radius: 28px; background: #f5f0e5; color: #141831; border: 1px solid #d6b87b; }
 
 :is(#gm-room, #gm-reveal) {
   --gr-soft: #bacce1;
@@ -59,14 +59,15 @@ body .gm-invite button { width: auto; flex: none; font-size: 13px; border-radius
 :is(#gm-room, #gm-reveal) .gr-buttons { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
 :is(#gm-room, #gm-reveal) .gr-buttons button {
   width: auto; height: auto; min-height: 39px; min-width: 42px; margin: 0; padding: 9px 22px;
-  color: #e7f8ff; background: linear-gradient(115deg, #a5eaff12, #8ec2ff09);
-  border-radius: 2px; border: 1px solid #97c5eb5c; box-shadow: none; outline: 0;
+  color: #e7f8ff; background: linear-gradient(115deg, #243452, #101623);
+  border-radius: 40px; border: 1px solid #d9e7f366; box-shadow: inset 0 0 0 2px #11192d, inset 0 0 0 3px #a4baa633; outline: 0;
   font: 600 clamp(13px, 1.65vmin, 17px)/1.2 var(--gr-ui);
   cursor: pointer; white-space: normal; text-shadow: none;
 }
-:is(#gm-room, #gm-reveal) .gr-buttons button.gr-main { background: linear-gradient(110deg, #fff4d3, #eac281); border-color: #ffecbb; color: #1d202d; }
-:is(#gm-room, #gm-reveal) .gr-buttons button.gr-danger { background: #ffb59c; color: #300d09; border-color: #ffc9b8; }
-:is(#gm-room, #gm-reveal) .gr-buttons button:enabled:hover { background: #d7f6ff; border-color: white; color: #071229; }
+:is(#gm-room, #gm-reveal) .gr-buttons button.gr-main { background: #f5f0e5; border-color: #feecd2; color: #1d202d; box-shadow: inset 0 0 0 2px #f5f0e5, inset 0 0 0 3px #ae966d88; }
+:is(#gm-room, #gm-reveal) .gr-buttons button.gr-main::before { content:""; display:inline-block; width:.55em; height:.55em; margin-right: .84em; transform:rotate(45deg); background: #252e45; outline:1px solid #9a7941; outline-offset:2px; vertical-align: .04em; }
+:is(#gm-room, #gm-reveal) .gr-buttons button.gr-danger { background: #ffb59c; color: #300d09; box-shadow: inset 0 0 0 2px #ffb59c, inset 0 0 0 3px #87341d66; border-color: #ffc9b8; }
+:is(#gm-room, #gm-reveal) .gr-buttons button:enabled:hover { background: #ffdfa3; border-color: white; color: #071229; box-shadow: inset 0 0 0 2px #ffdfa3, inset 0 0 0 3px #ae966d88, 0 0 12px #fbcb674b; }
 :is(#gm-room, #gm-reveal) .gr-buttons button:disabled { opacity: .46; cursor: default; }
 :is(#gm-room, #gm-reveal) button:focus-visible { outline: 2px solid var(--gr-cyan) !important; outline-offset: 3px; }
 
@@ -124,7 +125,7 @@ body .gm-invite button { width: auto; flex: none; font-size: 13px; border-radius
 #gm-reveal.gr-unsealed .gr-spark { display: none; }
 #gm-reveal .gr-art { display: grid; place-items: center; width: 100%; height: 100%; min-width: 0; min-height: 0; position: relative; }
 #gm-reveal .gr-art > * { position: absolute; width: 100%; height: 100%; max-height: 100%; object-fit: contain; }
-#gm-reveal .gr-art img + svg { display: none; }
+:is(#gm-scene, #gm-reveal) .gr-art img.gr-ready + svg { display: none; }
 #gm-reveal .gr-art svg { width: 74%; height: 74%; }
 #gm-reveal .gr-symbol { filter: brightness(0) invert(1); }
 
@@ -147,7 +148,7 @@ body .gm-invite button { width: auto; flex: none; font-size: 13px; border-radius
   appearance: none; position: relative; overflow: hidden; display: grid; grid-template-rows: minmax(80px, 1fr) auto;
   align-items: stretch; justify-content: stretch; gap: 0;
   width: 100%; min-width: 0; height: auto; min-height: 0; padding: 0;
-  border: 1px solid var(--gr-edge); border-top: 2px solid var(--gr-rank); border-radius: 3px;
+  border: 1px solid var(--gr-edge); border-top: 2px solid var(--gr-rank); border-radius: 3px 21px 3px 3px;
   margin: 0; font: inherit; white-space: normal; text-align: center;
   color: #fff; text-shadow: none; box-shadow: 0 8px 20px #0003;
   background:
@@ -240,4 +241,156 @@ body .gm-invite button { width: auto; flex: none; font-size: 13px; border-radius
 }
 @media (prefers-reduced-motion: reduce) {
   :is(#gm-reveal, #gm-room, #gm-invites) * { transition: none !important; animation: none !important; }
+}
+
+/* Le Méridien. Les commandes gardent leur contraste quel que soit le plan. */
+#gm-reveal:is(.gr-voyage, .gr-discovery) {
+  display: block; padding: 0; overflow: hidden; cursor: pointer; user-select: none;
+  background: linear-gradient(150deg, #080f24, #112042 53%, #050c20);
+}
+#gm-reveal .gr-journey {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  max-width: none; max-height: none; pointer-events: none;
+}
+#gm-reveal:is(.gr-voyage, .gr-discovery) .gr-strip {
+  position: absolute; inset: 0 0 auto; z-index: 4; border: 0;
+  padding: clamp(12px, 3vmin, 42px) 4vw 4vh; cursor: auto;
+  background: linear-gradient(#02091add, #02091a88 44%, transparent);
+}
+#gm-reveal .gr-strip button[data-a="vol"] svg { display: block; margin: auto; }
+#gm-reveal .gr-strip button[data-a="skip"] span { font-size: .73em; margin-left: .4em; }
+#gm-reveal .gr-flight {
+  position: absolute; inset: auto 0 0; display: grid; place-items: center; gap: .9em;
+  padding: 8vh 4vw clamp(18px, 4.5vh, 68px); background: linear-gradient(transparent, #020719db);
+  color: #ffefd7; font: 500 clamp(13px, 2vmin, 26px)/1.35 var(--gr-display);
+  letter-spacing: .19em; text-transform: uppercase; text-shadow: 0 2px 6px #030816;
+  text-align: center;
+}
+#gm-reveal .gr-flight i { position: relative; width: min(60vw, 300px); height: 1px; background: #ede6cd52; }
+#gm-reveal .gr-flight i::before {
+  content: ""; position: absolute; inset: 0; transform-origin: left center;
+  background: #fff3cc; animation: gr-load 6.4s linear both;
+}
+#gm-reveal .gr-flight i::after {
+  content:""; position:absolute; left: 50%; top:-3px; width:7px; height:7px;
+  transform:rotate(45deg); background: #f7e8ba; box-shadow:0 0 8px #fff3cc;
+}
+@keyframes gr-load { from { transform:scaleX(0); } }
+
+/* Présentation individuelle. Aucune animation en boucle après le voyage. */
+#gm-reveal .gr-present {
+  --gr-light: color-mix(in srgb, var(--gr-hue) 65%, white);
+  --gr-glow: color-mix(in srgb, var(--gr-hue) 45%, transparent);
+  position: absolute; inset: 0; display: grid; grid-template-columns: 47% 53%; align-items: center; overflow: clip;
+  padding: 8vh 6vw; isolation: isolate;
+  background:
+    linear-gradient(116deg, #05071e 0%, #061028bf 28%, transparent 57%),
+    radial-gradient(ellipse at 68% 46%, var(--gr-glow), transparent 68%),
+    linear-gradient(118deg, transparent 30%, #e6ffff14 30.1%, transparent 40% 74%, #ffebcf18 74.2%, transparent 80%);
+}
+#gm-reveal .gr-present::before {
+  content:""; position:absolute; inset:0; pointer-events:none; z-index:-1;
+  background:
+    radial-gradient(circle at 23px 15px, #bff1ff91 .75px, transparent 1.25px) 0 0/193px 137px,
+    radial-gradient(circle at 57px 99px, #91b6ff51 .9px, transparent 1.4px) 0 0/151px 153px,
+    radial-gradient(circle at 10% 47%, #fff8df75 .65px, transparent 1.55px) 0 0/243px 251px,
+    linear-gradient(116deg, transparent 8%, #a4dfff16 8.04%, transparent 8.1% 88%, #93e8ff18 88.04%, transparent 88.1%),
+    linear-gradient(116deg, transparent 10%, #a4dfff26 10.04%, transparent 10.1% 90%, #93e8ff2b 90.04%, transparent 90.1%);
+}
+#gm-reveal .gr-heavens {
+  grid-area: 1 / 2; justify-self: center; display: grid; place-items: center; isolation: isolate;
+  position: relative; width: min(47vw, 77vh); aspect-ratio: 1; color: var(--gr-light);
+}
+#gm-reveal .gr-heavens .gr-orbit { opacity: .63; color: var(--gr-light); animation: gr-seal .9s cubic-bezier(.15,.83,.3,1) both; }
+#gm-reveal .gr-heavens::before, #gm-reveal .gr-heavens::after {
+  content:""; position: absolute; inset: -18%; z-index:-1; border-radius: 50%;
+  border:1px solid var(--gr-glow); outline:1px solid var(--gr-glow); outline-offset: 7px;
+}
+#gm-reveal .gr-heavens::after { inset: -28%; border-style: dashed; opacity: .5; outline-offset: 32px; }
+#gm-reveal .gr-corona {
+  position: absolute; inset: -32%; z-index:-2; opacity:.72;
+  background: radial-gradient(ellipse closest-side, #ffffffe8, var(--gr-hue) 32%, transparent 77%),
+    repeating-conic-gradient(from 6deg, transparent 0deg 8deg, var(--gr-glow) 8.25deg 9deg, transparent 13deg 30deg);
+  mask-image: radial-gradient(closest-side, black 28%, transparent 100%);
+  animation: gr-dawn .72s ease-out both;
+}
+#gm-reveal .gr-glorious .gr-corona {
+  background: radial-gradient(ellipse closest-side, white, var(--gr-hue) 32%, transparent 77%),
+    repeating-conic-gradient(from 16deg, #fff2c2a8, transparent 6deg 20deg, var(--gr-light) 20.25deg 21deg, transparent 24deg 30deg);
+}
+#gm-reveal .gr-jets { position:absolute; inset:0; animation: gr-pulse .67s ease-out both; }
+#gm-reveal .gr-jets i {
+  position:absolute; top:50%; left:50%; height:var(--reach); width:var(--span); transform-origin: top center;
+  transform:rotate(var(--spin)); background:linear-gradient(transparent 62%, #fff9dc6e 97%, white 99%, transparent);
+}
+#gm-reveal .gr-jets i::after {
+  content:""; position: absolute; bottom:-6px; left:50%; width:12px; height:17px;
+  transform:translateX(-50%); clip-path:polygon(50% 0, 60% 41%, 100% 50%, 60% 60%, 50% 100%, 41% 60%, 0 50%, 41% 41%);
+  background: #fff9ea;
+}
+#gm-reveal .gr-heavens .gr-art {
+  width: 83%; height: 83%; color: #fff9e2;
+  filter: drop-shadow(0 8px 12px #040612aa);
+  animation: gr-object .62s cubic-bezier(.18,.83,.26,1) both;
+}
+#gm-reveal .gr-heavens .gr-art svg { width: 54%; height: 54%; }
+#gm-reveal .gr-ident {
+  grid-area: 1 / 1; padding-left: 5vw; display: grid; justify-items: start; gap: clamp(8px,2.1vmin,25px);
+  text-shadow: 0 4px 12px #010416; animation: gr-scroll .5s .1s cubic-bezier(.19,.83,.23,1) backwards;
+}
+#gm-reveal .gr-series {
+  width: 100%; display: flex; align-items: center; gap: 1.4em; color: var(--gr-light);
+  text-transform: uppercase; letter-spacing: .16em; font-weight: 600; font-size: clamp(11px,1.9vmin,20px);
+}
+#gm-reveal .gr-series b { font: 800 italic clamp(26px,5vmin,65px)/1 "Segoe UI",sans-serif; letter-spacing: -.05em; }
+#gm-reveal .gr-series::after { content:""; flex:1; height:1px; background:linear-gradient(to right, currentColor, transparent); }
+#gm-reveal .gr-series span { overflow-wrap:anywhere; }
+#gm-reveal .gr-ident h2 {
+  width:100%; font-size: clamp(28px, 4.35vw, 80px); line-height: 1.08; letter-spacing: -.035em; text-wrap: balance;
+  max-height: 35vh; overflow-y:auto; text-shadow: inherit;
+}
+#gm-reveal .gr-stars { display: flex; gap:.3em; font: 400 clamp(22px, 4.5vmin, 55px)/1 Georgia,serif; color: #ffdd92; }
+#gm-reveal .gr-stars span { display:block; animation: gr-ignite .26s calc(.3s + var(--lag)) backwards; }
+#gm-reveal .gr-stamp {
+  display: inline-block; font-size: clamp(12px, 1.9vmin, 21px); font-weight:600; color:var(--gr-light);
+  border-left: 3px solid currentColor; padding: .36em 1.8em .36em .86em;
+  background: linear-gradient(to right, var(--gr-glow), transparent);
+}
+#gm-reveal .gr-next {
+  display:flex; align-items:center; justify-content:space-between; gap: 10px 24px; flex-wrap:wrap;
+  position:absolute; bottom:0; width:100%; padding: 3vh 4vw 4vh; background: linear-gradient(transparent,#03091ac4);
+}
+#gm-reveal .gr-next .gr-buttons { margin-left:auto; }
+#gm-reveal .gr-next .gr-buttons button { min-width: max(14vw, 156px); min-height: 43px; }
+#gm-reveal .gr-steps { display:flex; align-items:center; gap: clamp(6px, .82vw, 16px); }
+#gm-reveal .gr-steps span { color: #e7effc; font-variant-numeric: tabular-nums; margin-right: .6em; }
+#gm-reveal .gr-steps i { width: 7px; height: 7px; transform:rotate(45deg); color:#8caac44d; background:currentColor; }
+#gm-reveal .gr-steps i.current { outline: 1px solid currentColor; outline-offset: 3px; box-shadow:0 0 15px currentColor; }
+
+@keyframes gr-scroll { from { opacity:0; transform:translateX(-5vw); } }
+@keyframes gr-seal { from { opacity:0; transform: rotate(-48deg) scale(.5); } }
+@keyframes gr-dawn { from { opacity:0; transform:scale(.4); } 45% { opacity:1; transform: scale(1.16); } }
+@keyframes gr-pulse { from { opacity:0; transform: scale(.2); } 45% { opacity: 1; } to { opacity:.62; transform:scale(1.09); } }
+@keyframes gr-object { from { opacity:0; transform:scale(1.38) rotate(-8deg); } 35% { opacity:1; transform: scale(.96) rotate(2deg); } }
+@keyframes gr-ignite { from { transform: scale(1.85); opacity:0; } }
+
+@media (max-aspect-ratio: 9/10) {
+  #gm-reveal .gr-present { grid-template-columns: 100%; grid-template-rows: 53% 47%; padding: 12vh 6vw; }
+  #gm-reveal .gr-heavens { grid-area: 1 / 1; width:min(73vw, 40vh); }
+  #gm-reveal .gr-ident { grid-area: 2 / 1; text-align:center; justify-items:center; padding:1.6vh 0 0; }
+  #gm-reveal .gr-series { width:auto; gap:1em; }
+  #gm-reveal .gr-series::after { display:none; }
+  #gm-reveal .gr-ident h2 { font-size:clamp(20px,7vw,39px); max-height: 14vh; }
+  #gm-reveal .gr-stamp { background:none; border:none; padding:0; }
+  #gm-reveal .gr-next { justify-content:center; flex-direction:column; padding-bottom:2vh; }
+  #gm-reveal .gr-next .gr-buttons { margin-left:0; }
+  #gm-reveal .gr-steps { gap:10px; }
+}
+@media (max-height: 470px) {
+  #gm-reveal .gr-ident h2 { max-height: 25vh; font-size: clamp(18px, 6.5vh, 34px); }
+  #gm-reveal .gr-next { padding-bottom: 10px; }
+  #gm-reveal .gr-heavens { width: min(42vw, 62vh); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #gm-reveal .gr-flight i::before { animation: none; }
 }

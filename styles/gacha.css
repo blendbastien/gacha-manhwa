@@ -15,7 +15,7 @@
 /* ── dialogues ── */
 .gm-dialog .window-content, .gm-dialog .dialog-content { color: var(--gm-tx); }
 .gm-dialog .window-content { padding: 14px 16px; }
-.gm-dialog footer button, .gm-dialog .form-footer button { border-radius: 16px; background: var(--gm-cream); color: #1e2436; border: none; font-weight: 700; }
+.gm-dialog footer button, .gm-dialog .form-footer button { border-radius: 99px; background: #f5f0e5; color: #172032; border: 1px solid #fff1d9; box-shadow: inset 0 0 0 2px #f5f0e5,inset 0 0 0 3px #988d775c; font-weight: 700; }
 .gm-dialog footer button:hover { background: #fff; }
 .gm-details table, .gh table { width: 100%; border-collapse: collapse; } .gm-details th, .gh th { text-align: left; font-size: 12px; color: var(--gm-gold); letter-spacing: .1em; text-transform: uppercase; border-bottom: 1px solid var(--gm-line); padding: 6px; }
 .gm-details td, .gh td { padding: 5px 6px; border-bottom: 1px solid #ffffff10; } .gm-details td.n { font-variant-numeric: tabular-nums; font-weight: 700; }
@@ -30,7 +30,7 @@
 .ge-list .it { position: relative; min-height: 76px; padding: 8px 10px; border-radius: 6px; cursor: pointer; background: linear-gradient(90deg, #000b, #0004), var(--img) center / cover, linear-gradient(120deg, var(--b1), var(--b2)); border: 1px solid #ffffff1c; display: flex; flex-direction: column; justify-content: flex-end; }
 .ge-list .it.on { box-shadow: 0 0 0 2px var(--gm-gold); } .ge-list .it .nm { font-weight: 800; font-size: 13px; } .ge-list .it .st { font-size: 10.5px; color: var(--gm-gold2); }
 .ge-list .it .ops { position: absolute; right: 6px; top: 6px; display: none; gap: 8px; } .ge-list .it:hover .ops { display: flex; } .ge-list .it .ops i { color: #fff; opacity: .8; } .ge-list .it .ops i:hover { opacity: 1; color: var(--gm-gold); }
-.ge-list > button, .ge button { min-height: 32px; border-radius: 4px; background: #d3ebff; color: #1e2436; border: none; font-weight: 700; cursor: pointer; padding: 0 14px; } .ge button:hover { background: #fff; }
+.ge-list > button, .ge button { min-height: 32px; border-radius: 99px; background: #f5f0e5; color: #172032; border: none; box-shadow: inset 0 0 0 3px #fff2, inset 0 0 0 4px #a18d652e; font-weight: 700; cursor: pointer; padding: 0 14px; } .ge button:hover { background: #fff; }
 .ge-main { display: flex; flex-direction: column; overflow: hidden; }
 .ge-tabs { display: flex; gap: 2px; padding: 10px 14px 0; border-bottom: 1px solid var(--gm-line); } .ge-tabs a { padding: 10px 12px; border-radius: 8px 8px 0 0; cursor: pointer; color: var(--gm-dim); font-weight: 700; font-size: 13px; } .ge-tabs a i { margin-right: 6px; } .ge-tabs a.on { color: #fff; background: #18244a; box-shadow: inset 0 -2px 0 var(--gm-gold); }
 .ge-body { flex: 1; overflow-y: auto; padding: 14px 18px; } .ge-body h4 { margin: 18px 0 8px; border: none; color: var(--gm-gold2); font-family: var(--gm-title); }
@@ -82,7 +82,7 @@
 /* ── onglet du Menu Manhwa ── */
 .gm-tab { display: flex; flex-direction: column; gap: 16px; padding: 6px; }
 .gm-tab .hero { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.gm-tab .big { height: 120px; border-radius: 10px; border: 1px solid var(--gm-line, #e9cf8e60); background: radial-gradient(80% 90% at 30% 0%, #2a3a7a, #0b1226); color: #fff; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 2px; padding: 14px 16px; cursor: pointer; position: relative; overflow: hidden; text-align: left; }
+.gm-tab .big { height: 112px; border-radius: 5px 32px 5px 5px; border: 1px solid #e9cf8e70; background: linear-gradient(125deg,#0e172c,#2c4269); box-shadow: inset 0 -3px #edd59c; color: #fff; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 2px; padding: 14px 16px; cursor: pointer; position: relative; overflow: hidden; text-align: left; }
 .gm-tab .big i { position: absolute; right: 14px; top: 12px; font-size: 34px; color: #e9cf8e; opacity: .9; } .gm-tab .big b { font: 800 19px "Exo 2", sans-serif; } .gm-tab .big small { color: #9aa6c4; }
 .gm-tab .big.shop { background: radial-gradient(80% 90% at 30% 0%, #5a3a1a, #1a1208); } .gm-tab .big.hist { background: radial-gradient(80% 90% at 30% 0%, #3a1a5a, #120a1a); }
 .gm-tab .big:hover { box-shadow: 0 0 0 1px #e9cf8e, 0 0 20px #e9cf8e44; }
@@ -97,7 +97,7 @@
 .gm-chat .gm-rk { min-width: 26px; text-align: center; font: 900 10px "MS Orbitron", "Orbitron", sans-serif; color: var(--rc); } .gm-chat footer { padding: 5px 10px 7px; font-size: 11px; color: #9aa6c4; border-top: 1px solid #ffffff12; }
 #gm-invites { position: fixed; right: 320px; bottom: 16px; z-index: 900; display: flex; flex-direction: column; gap: 8px; }
 .gm-invite { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: linear-gradient(90deg, color-mix(in srgb, var(--b1) 40%, #0b1226), #0b1226f2); border: 1px solid #e9cf8e66; color: #fff; box-shadow: 0 8px 26px #000a; animation: gmIn .35s ease-out; font-family: var(--gm-font); }
-.gm-invite > i { color: #e9cf8e; font-size: 20px; } .gm-invite small { display: block; color: #9aa6c4; font-size: 11px; } .gm-invite button { height: 30px; border-radius: 15px; border: none; background: #f3ecdc; color: #1e2436; font-weight: 800; padding: 0 14px; cursor: pointer; } .gm-invite [data-x] { width: 30px; padding: 0; background: #ffffff1c; color: #fff; }
+.gm-invite > i { color: #e9cf8e; font-size: 20px; } .gm-invite small { display: block; color: #9aa6c4; font-size: 11px; } .gm-invite button { height: 30px; border-radius: 99px; border: none; background: #f5f0e5; box-shadow: inset 0 0 0 3px #fff2,inset 0 0 0 4px #988d7740; color: #1e2436; font-weight: 800; padding: 0 14px; cursor: pointer; } .gm-invite [data-x] { width: 30px; padding: 0; background: #ffffff1c; color: #fff; }
 .gm-invite.t-S, .gm-invite.t-SS, .gm-invite.t-SSS { border-color: #f5c518; box-shadow: 0 0 22px #f5c51855; } .gm-invite.out { opacity: 0; transform: translateX(20px); transition: .3s; }
 @keyframes gmIn { from { opacity: 0; transform: translateX(30px); } }
 
@@ -216,7 +216,7 @@ body.gm-img .gm-invite .gimg.inv { width: 34px; height: 34px; }
 .ge .chip img { width: 18px; height: 18px; object-fit: contain; margin: -2px 0; }
 .ge .ids .h button.ghost { background: none; border-color: #ffffff22; width: 30px; padding: 0; }
 .ge .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
-.ge .presets button { height: auto; padding: 10px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; line-height: 1.3; white-space: normal; }
+.ge .presets button { border-radius: 6px 16px 6px 6px; height: auto; padding: 10px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; line-height: 1.3; white-space: normal; }
 .ge .presets button b { color: #fff; font-size: 13.5px; } .ge .presets button small { color: #9fb0d8; font-size: 11.5px; }
 
 /* ═════════ 1.17.1 · éditeur : aperçus sur le côté, carte ═════════ */

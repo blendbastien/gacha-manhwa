@@ -1,8 +1,9 @@
 /* Gacha Manhwa — sons en Web Audio : fichiers décodés à l'avance, lancés à l'échantillon près sur l'horloge audio
  * (plus de retard au démarrage ni de décalage par rapport aux images). */
-import { MOD, setting, asset, absUrl, resolveAssets } from "./data.js";
+import { MOD, setting, asset, absUrl, resolveAssets, localAsset } from "./data.js";
 
 const BUF = new Map(); /* clé → Promise<AudioBuffer|null> */
+// Un seul décodage pour les actions qui partagent le même effet.
 let audioPath;
 let ctx = null, master = null, gMusic = null, gSfx = null;
 export function ac() {
@@ -19,10 +20,22 @@ export const outLatency = () => { const c = ac(); return c ? Math.min(0.4, (c.ou
 export function load(key) {
   const path = setting("assetPath");
   if (audioPath !== path) { BUF.clear(); audioPath = path; }
-  if (BUF.has(key)) return BUF.get(key);
+  const file = localAsset(key);
+  const id = file || key;
+  if (BUF.has(id)) return BUF.get(id);
   if (!asset(key) || !ac()) return Promise.resolve(null);
-  const p = resolveAssets().then(() => path === setting("assetPath") && fetch(absUrl(asset(key)))).then(r => r.ok ? r.arrayBuffer() : null).then(ab => ab ? new Promise((res) => ctx.decodeAudioData(ab, res, () => res(null))) : null).catch(() => null);
-  BUF.set(key, p); return p;
+  const p = (async () => {
+    if (!file) await resolveAssets();
+    if (!file && path !== setting("assetPath")) return null;
+    const r = await fetch(absUrl(file || asset(key)));
+    return r.ok ? ctx.decodeAudioData(await r.arrayBuffer()) : null;
+  })().catch(() => null);
+  BUF.set(id, p);
+  p.then(buffer => { if (!buffer && BUF.get(id) === p) BUF.delete(id); });
+  return p;
+}
+export function prepareExpress() {
+  if (!setting("muted") && Number(setting("sfxVol")) > 0) load("express");
 }
 export async function loadAll(keys, timeout = 6000) {
   let timer;
@@ -46,10 +59,11 @@ export class Voice {
     const seq = this.fxSeq, path = setting("assetPath");
     const c = ac();
     if (!c) return null;
+    const target = when ?? (key === "express" ? c.currentTime + delay : null);
     const buf = await load(key);
     if (!buf || this.fxSeq !== seq || path !== setting("assetPath")) return null;
     const s = c.createBufferSource(); s.buffer = buf; const g = c.createGain(); g.gain.value = vol; s.connect(g).connect(gSfx);
-    const t = when ?? (c.currentTime + delay); const late = Math.max(0, c.currentTime - t); /* en retard : on saute ce qui aurait déjà dû être entendu, pour rester calé sur l'image */
+    const t = target ?? (c.currentTime + delay); const late = Math.max(0, c.currentTime - t); /* en retard : on saute ce qui aurait déjà dû être entendu, pour rester calé sur l'image */
     if (at + late >= buf.duration - 0.01) return null; s.start(Math.max(c.currentTime, t), at + late); this.live.add(s); s.onended = () => this.live.delete(s); return s;
   }
   stopFx() { this.fxSeq++; for (const s of this.live) { try { s.stop(); } catch (e) { console.debug("gacha-manhwa", e); } } this.live.clear(); }
@@ -78,7 +92,26 @@ export class Voice {
   stopMusic(sec = 0.7) { this.musicSeq++; const m = this.music; if (!m) return; this.music = null; if (!ctx || !sec) { try { m.s.stop(); } catch (e) { console.debug("gacha-manhwa", e); } return; } const t = ctx.currentTime; m.g.gain.cancelScheduledValues(t); m.g.gain.setValueAtTime(m.g.gain.value, t); m.g.gain.linearRampToValueAtTime(0, t + sec); try { m.s.stop(t + sec + 0.05); } catch (e) { console.debug("gacha-manhwa", e); } }
 }
 export function toggleMute() { const m = !game.settings.get(MOD, "muted"); game.settings.set(MOD, "muted", m); if (ctx) master.gain.value = m ? 0 : 1; return m; }
-export function playOnce(key, vol = 1) { new Voice().play(key, { vol }); }
+export function playOnce(key, vol = 1) { return new Voice().play(key, { vol }); }
+
+// Délégation locale, valable aussi après un rendu partiel des fenêtres Foundry.
+const sounded = new WeakSet();
+export function bindSounds(el) {
+  if (!el || sounded.has(el)) return;
+  sounded.add(el);
+  el.addEventListener("click", ev => {
+    const btn = ev.target.closest("button, [data-shop], .ge-tabs a, [data-mact]");
+    if (!btn || btn.disabled || btn.closest(".window-header") || btn.getAttribute("aria-disabled") === "true") return;
+    const action = btn.dataset.a || btn.dataset.shop;
+    if (action === "vol") return;
+    const change = ["sel", "pay", "tab", "section", "prev", "next"].includes(action) || btn.matches(".ge-tabs a");
+    playOnce(change ? "switch" : "click", .52);
+  }, { capture: true });
+}
+Hooks.on("renderApplicationV2", app => {
+  const root = app.element;
+  if (root?.classList?.contains("gm-app")) bindSounds(root);
+});
 
 
 /** petit panneau de volume (musique / effets / tout couper), ouvert depuis la page ou la scène */

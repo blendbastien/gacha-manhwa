@@ -2,10 +2,11 @@
  * Sons en Web Audio, programmés sur l'horloge audio : ils tombent pile sur les instants clés (pics mesurés dans les fichiers) :
  * Rise culmine à 6,65 s, le portail claque à 1,5 s, l'orchestre S frappe à 2,65 s, SS à 0,8 s puis 3,9 s,
  * la fanfare SSS à 0,5 / 1,75 / 2,6 / 2,95 / 3,5 s. Les images sont calées sur la même origine. */
-import { MOD, fmt, esc, absUrl, gi, setting, asset, prefetchVideos, videoUrl, climaxOf, rankColor, rarColor, tierOf, tierRank, fragName, fragFor, HINT, fakeTier, bannerById, rankList, rankIdx, catDB, itemPic, catIconPath } from "./data.js";
+import { MOD, RANKS, RANK_COLORS, fmt, esc, absUrl, gi, setting, asset, prefetchVideos, videoUrl, climaxOf, rankColor, rarColor, tierOf, tierRank, fragName, fragFor, HINT, fakeTier, bannerById, rankList, rankIdx, catDB, itemPic, catIconPath } from "./data.js";
 import { lookFor } from "./universe.js";
 import { closeVolume, now, loadAll, Voice, toggleMute, outLatency, volPop } from "./audio.js";
 import { Lobby, medal, astrolabe } from "./lobby.js";
+import { Express } from "./express.js";
 
 
 const FILTER = {
@@ -117,7 +118,7 @@ const GLYPHS = [
 ];
 
 function objectArt(x) {
-  const img = x.motif == null && (x.pic || x.icon);
+  const img = x.pic || (x.motif == null && x.icon);
   const fallback = GLYPHS[x.motif] || GLYPHS[10];
   return `<span class="gr-art" aria-hidden="true">
     ${img ? `<img src="${esc(img)}" alt="" draggable="false" class="${x.pic ? "gr-pic" : "gr-symbol"}">` : ""}
@@ -154,7 +155,7 @@ export class Scene {
     return scene;
   }
 
-  constructor(show, { observer = false, onAgain = null, startAt = null, members = [], onStart = null, pay = null } = {}) {
+  constructor(show, { observer = false, onAgain = null, startAt = null, members = [], onStart = null, pay = null, mode = null } = {}) {
     this.startAt = startAt;
     this.members = Array.isArray(members) ? members : [];
     this.onStart = onStart;
@@ -170,12 +171,16 @@ export class Scene {
     this.demo = show.pid === "demo";
     this.gain = { stellar: 0, astral: 0, ...show.gain };
     this.phase = "waiting";
-    this.mode = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : setting("sceneMode");
+    this.reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+    this.mode = (this.demo && mode) || setting("sceneMode") || "express";
+    if (this.reduced && this.mode !== "express") this.mode = "instant";
     this.bnr = (show.banner?.id && bannerById(show.banner.id)) || show.banner || {};
     const room = Lobby.current;
     this.prevFocus = room?.prevFocus || document.activeElement;
     if (room && observer && room.st.lid === show.lid) room.onLeave = () => this.destroy();
-    this.order = this.res.map((x, i) => ({ x, i, rank: rankIdx(x.r) })).sort((a, b) => b.rank - a.rank || a.i - b.i);
+    const local = this.demo && show.sampleCatalogue === false;
+    this.rankHue = local ? r => RANK_COLORS[r] || HINT.low : rankColor;
+    this.order = this.res.map((x, i) => ({ x, i, rank: local ? RANKS.indexOf(x.r) : rankIdx(x.r) })).sort((a, b) => b.rank - a.rank || a.i - b.i);
   }
 
   begin() {
@@ -194,14 +199,27 @@ export class Scene {
       if (!this.el || ev.detail > 1) return;
       const button = ev.target.closest("[data-a]");
       if (button && !button.disabled) return this.act(button.dataset.a, button);
+      if (ev.target.closest(".gr-strip")) return;
+      if (this.phase === "voyage" || this.phase === "discovery") return this.advanceExpress();
       if (this.phase === "intro" || this.phase === "reveal") this.step();
     });
     el.addEventListener("error", ev => {
       if (ev.target.matches?.(".gr-art img")) ev.target.remove();
     }, true);
+    el.addEventListener("load", ev => {
+      if (ev.target.matches?.(".gr-art img")) ev.target.classList.add("gr-ready");
+    }, true);
     this._key = ev => this.onKey(ev);
     document.addEventListener("keydown", this._key, true);
     if (this.mode === "classic") return this.classic();
+    if (this.mode === "express") {
+      this.sky = new Image();
+      this.sky.src = absUrl(`modules/${MOD}/assets/meridien.webp`);
+      this.pass = new Image();
+      this.pass.src = absUrl(`modules/${MOD}/assets/ticket-${this.bnr.kind === "limited" ? "premium" : "standard"}.webp`);
+      this.primeArt(0);
+      if (!setting("muted") && Number(setting("sfxVol")) !== 0) loadAll(["express", "mythic", "rare", "reveal", "complete"]);
+    }
 
     // La salle reste visible jusqu'à l'heure commune. Aucun média ne retarde le départ.
     el.id = "gm-reveal";
@@ -212,6 +230,7 @@ export class Scene {
       this.begin();
       el.focus({ preventScroll: true });
       if (this.mode === "instant") return this.results();
+      if (this.mode === "express") return this.startExpress();
       this.portal();
     };
     if (delay) {
@@ -242,7 +261,8 @@ export class Scene {
       ev.preventDefault();
       ev.stopImmediatePropagation();
       if (ev.repeat) return;
-      if (this.phase === "intro" || this.phase === "reveal") this.step();
+      if (this.phase === "voyage" || this.phase === "discovery") this.advanceExpress();
+      else if (this.phase === "intro" || this.phase === "reveal") this.step();
       else if (this.phase === "portal") this.skip();
     }
   }
@@ -255,9 +275,78 @@ export class Scene {
     </div>
     <div class="gr-buttons">
       ${this.members.length ? `<div class="gr-watch">${this.members.map(m => medal(m, { small: true })).join("")}</div>` : ""}
-      ${this.mode !== "instant" && asset("flip") ? '<button data-a="vol" title="Volume" aria-label="Volume"><i class="fa-solid fa-sliders"></i></button>' : ""}
-      ${skip ? '<button data-a="skip">Passer ›</button>' : '<button data-a="close" title="Fermer" aria-label="Fermer">×</button>'}
+      ${this.mode !== "instant" && (this.mode === "express" || asset("flip")) ? '<button data-a="vol" title="Volume" aria-label="Volume"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 7h3l5-4v14l-5-4H2Z M13 6q4 4 0 8 M15 3q7 7 0 14"/></svg></button>' : ""}
+      ${skip ? `<button data-a="skip">${this.mode === "express" ? "Tout passer" : "Passer"} <span aria-hidden="true">❯❯</span></button>` : '<button data-a="close" title="Fermer" aria-label="Fermer">×</button>'}
     </div></header>`;
+  }
+
+  startExpress() {
+    this.phase = "voyage";
+    this.el.className = "gr-voyage";
+    this.el.innerHTML = `${this.header(true)}
+      <canvas class="gr-journey" role="img" aria-label="Validation du ticket et voyage du Méridien"></canvas>
+      <div class="gr-flight"><span>${esc(this.bnr.trip?.on !== false && this.bnr.trip?.to || this.bnr.name)}</span><i></i></div>`;
+    const finish = () => { if (this.el && this.phase === "voyage") this.advanceExpress(); };
+    try {
+      this.express = new Express(this.el.querySelector("canvas"), {
+        ticket: this.pass, sky: this.sky, soft: this.reduced, tint: HINT[this.best] || HINT.low, hint: HINT[this.show.fake]
+      });
+      this.cue("express");
+      this.T.push(setTimeout(finish, 6680));
+      this.express.start(finish);
+    } catch (e) {
+      console.warn(MOD, "Voyage indisponible, révélation des objets", e);
+      finish();
+    }
+  }
+
+  cue(key) {
+    if (asset(key) && !setting("muted") && Number(setting("sfxVol")) !== 0) this.v.play(key, { when: now() });
+  }
+
+  // Une seule illustration d'avance, jamais de requête bloquant la révélation.
+  primeArt(i) {
+    const pic = this.res[i]?.pic;
+    if (!pic) return;
+    this.upcoming = new Image();
+    this.upcoming.fetchPriority = "low";
+    this.upcoming.src = pic;
+  }
+
+  advanceExpress() {
+    if (!this.el || !["voyage", "discovery"].includes(this.phase)) return;
+    if (this.phase === "discovery" && performance.now() < this.unlock) return;
+    if (++this.i >= this.res.length) return this.results();
+    this.endEffects();
+    this.phase = "discovery";
+    this.unlock = performance.now() + 200;
+    const x = this.res[this.i], n = this.res.length;
+    const tier = tierRank(x.tier);
+    const stars = STARS[x.tier] || 3;
+    const status = x.frag ? `Doublon · +${esc(x.frag.n)} ${esc(fragName(x.frag.c))}` : x.dup ? "Doublon" : "Nouvelle acquisition";
+    this.el.className = "gr-discovery";
+    this.el.style.setProperty("--gr-hue", this.rankHue(x.r));
+    this.el.innerHTML = `${this.header(true)}
+      <div class="gr-present${tier > 1 ? " gr-glorious" : ""}">
+        <div class="gr-heavens" aria-hidden="true">
+          <div class="gr-corona"></div>${astrolabe}
+          <div class="gr-jets">${Array.from({ length: 19 }, (_, j) => `<i style="--spin:${j * 137}deg;--reach:${35 + j * 7 % 27}%;--span:${1 + j % 4}px"></i>`).join("")}</div>
+          ${objectArt(x)}
+        </div>
+        <div class="gr-ident" role="status">
+          <div class="gr-series"><b>${esc(x.r)}</b><span>${[x.cat, x.rar].filter(Boolean).map(esc).join(" · ") || "Rang " + esc(x.r)}</span></div>
+          <h2>${esc(x.n)}</h2>
+          <div class="gr-stars" aria-label="${stars} étoiles">${Array.from({ length: stars }, (_, j) => `<span aria-hidden="true" style="--lag:${j * 60}ms">✦</span>`).join("")}</div>
+          <span class="gr-stamp">${x.feat ? "✦ " : ""}${status}</span>
+        </div>
+      </div>
+      <div class="gr-next">
+        ${n > 1 ? `<div class="gr-steps"><span>${this.i + 1} / ${n}</span>${this.res.map((p, i) => `<i class="${i === this.i ? "current" : ""}" ${i <= this.i ? `style="color:${esc(this.rankHue(p.r))}"` : ""}></i>`).join("")}</div>` : ""}
+        <div class="gr-buttons"><button data-a="next" class="gr-main">${this.i + 1 < n ? "Suivant" : "Voir les récompenses"}</button></div>
+      </div>`;
+    this.el.focus({ preventScroll: true });
+    this.cue(tier > 1 ? "mythic" : tier === 1 ? "rare" : "reveal");
+    this.primeArt(this.i + 1);
   }
 
   portal() {
@@ -498,6 +587,8 @@ export class Scene {
   }
   act(a, button) {
     if (this._dc && !["dcNo", "dcOk"].includes(a)) return;
+    if (a === "next") return this.advanceExpress();
+    if (a === "pick" || a.startsWith("dc")) this.v.play("click", { vol: .64 });
     if (a === "vol") return volPop(button);
     if (a === "skip") return this.skip();
     if (a === "mute") {
@@ -542,7 +633,7 @@ export class Scene {
     const rarity = [x.rar, x.cat].filter(Boolean).map(esc).join(" · ");
     return `<${tag} class="gr-tile${x.dup ? " gr-dup" : ""}${tierRank(x.tier) >= 2 ? " gr-rare" : ""}" data-i="${i}" ${attributes}
       title="${esc(x.n)}${x.desc ? " · " + esc(x.desc) : ""}"
-      style="--gr-rank:${esc(rankColor(x.r))};--gr-delay:${index * 46}ms">
+      style="--gr-rank:${esc(this.rankHue(x.r))};--gr-delay:${index * 46}ms">
       <span class="gr-rank" aria-label="Rang ${esc(x.r)}">${esc(x.r)}</span>
       <span class="gr-tick" aria-hidden="true">✓</span>
       ${objectArt(x)}
@@ -598,7 +689,8 @@ export class Scene {
     el.focus({ preventScroll: true });
     if (this.mode === "classic") this.v.soften(0.4);
     else this.v.stopMusic(0.25);
-    if (this.mode !== "instant" && (this.gain.stellar || this.gain.astral)) this.v.play(this.gain.astral ? "dupRare" : "dupBasic", { vol: 0.6 });
+    if (this.mode === "express") this.v.play("complete");
+    else if (this.mode !== "instant" && (this.gain.stellar || this.gain.astral)) this.v.play(this.gain.astral ? "dupRare" : "dupBasic", { vol: 0.6 });
   }
 
   pick(tile) {
@@ -633,7 +725,7 @@ export class Scene {
     modal.innerHTML = `<div class="gr-box">
       <span class="gr-eyebrow">${this.demo ? "Simulation" : "Déconstruction"}</span>
       <h2>Convertir ${xs.length} objet${xs.length > 1 ? "s" : ""} ?</h2>
-      <ul>${xs.map(x => `<li><strong style="color:${esc(rankColor(x.r))}">${esc(x.r)}</strong>${esc(x.n)}</li>`).join("")}</ul>
+      <ul>${xs.map(x => `<li><strong style="color:${esc(this.rankHue(x.r))}">${esc(x.r)}</strong>${esc(x.n)}</li>`).join("")}</ul>
       <div class="gr-gain">${gainHTML(gain)}</div>
       ${high ? '<p class="gr-alert">Ta sélection contient un objet de haut rang.</p>' : ""}
       <p>${this.demo ? "Cet aperçu ne modifie pas ta fiche." : "Chaque unité sélectionnée sera retirée de ta fiche. Cette action est définitive."}</p>
@@ -690,11 +782,13 @@ export class Scene {
     }
   }
 
-  /** La scène classique cède toutes ses ressources avant d’afficher les résultats. */
+  /** Libère les ressources dès la fin du voyage, y compris si le joueur passe. */
   endEffects() {
     closeVolume(this.el);
     this.clearT();
     this.v.stopFx();
+    this.express?.destroy();
+    this.express = this.pass = this.sky = this.upcoming = null;
     this.hy?.destroy();
     this.hy3?.destroy();
     this.fx?.destroy();
@@ -726,25 +820,41 @@ export class Scene {
 }
 
 /* aperçu sans tirage réel (bouton MJ « Tester les animations ») */
-export function demoShow(tier = "SSS", fake) {
+export function demoShow(tier = "SSS", fake, { sampleCatalogue = true } = {}) {
   /* objets réels du Catalogue (avec leur illustration si le pack d'icônes est réglé), sinon objets fictifs */
   const buckets = new Map();
-  for (const e of catDB()?.items || []) {
+  for (const e of sampleCatalogue ? catDB()?.items || [] : []) {
     if (!buckets.has(e.rang)) buckets.set(e.rang, []);
     buckets.get(e.rang).push(e);
   }
-  const sample = (r, tr, n, rar) => {
+  const sample = (r, tr, n, rar, t, sub, cat) => {
     if (tier === "low" && tr === "mid") { r = "D"; tr = "low"; rar = "Rare"; }
     const pool = buckets.get(r);
     const e = pool?.length ? pool.splice(Math.floor(Math.random() * pool.length), 1)[0] : null;
-    const pic = e ? itemPic(e) : "";
-    return { id: e?.id || "demo-" + r + n, n: e?.n || n, r, rar: e?.rar || rar, cat: e?.cat || "", tier: tr,
+    const pic = itemPic(e || { id: "demo-" + r + n, n, rang: r, rar, t, sub, cat, synthetic: true });
+    return { id: e?.id || "demo-" + r + n, n: e?.n || n, r, rar: e?.rar || rar, cat: e ? e.cat || "" : cat || "", tier: tr,
       icon: e ? pic || catIconPath(e) : absUrl("icons/svg/item-bag.svg"), pic, desc: "Aperçu de la mise en scène — aucun objet n'est créé.",
       dup: false, feat: tr === tier && tier !== "low" };
   };
-  const res = [sample("F", "low", "Ration du voyageur", "Commun"), sample("E", "low", "Corde tressée", "Ordinaire"), sample("D", "low", "Lanterne de mineur", "Rare"), sample("B", "mid", "Lame d'acier bleu", "Très Rare"), sample("C", "low", "Potion de soin", "Commun+"), sample("A", "mid", "Cape d'ombre", "Épique"), sample("E", "low", "Boussole", "Commun"), sample("D", "low", "Gants de cuir", "Peu Commun"), sample("C", "low", "Bouclier rond", "Rare")];
-  const top = { S: () => sample("S", "S", "Arc des Vents Lointains", "Légendaire"), SS: () => sample("SS", "SS", "Épée du Crépuscule Écarlate", "Mythique"), SSS: () => sample("SSS", "SSS", "Couronne du Souverain des Astres", "Artefact"), mid: () => sample("A", "mid", "Armure du Veilleur", "Épique"), low: () => sample("C", "low", "Dague effilée", "Rare") }[tier]?.() || sample("S", "S", "Arc des Vents Lointains", "Légendaire");
+  const res = [
+    sample("F", "low", "Ration du voyageur", "Commun"),
+    sample("E", "low", "Corde tressée", "Ordinaire"),
+    sample("D", "low", "Lanterne de mineur", "Rare"),
+    sample("B", "mid", "Lame d'acier bleu", "Très Rare", "weapon", "Épée"),
+    sample("C", "low", "Potion de soin", "Commun+"),
+    sample("A", "mid", "Cape d'ombre", "Épique", "armor", "Cape"),
+    sample("E", "low", "Boussole", "Commun"),
+    sample("D", "low", "Gants de cuir", "Peu Commun", "armor", "Gants"),
+    sample("C", "low", "Bouclier rond", "Rare", "armor", "Bouclier rond", "Boucliers")
+  ];
+  const top = {
+    S: () => sample("S", "S", "Arc des Vents Lointains", "Légendaire", "weapon", "Arc"),
+    SS: () => sample("SS", "SS", "Épée du Crépuscule Écarlate", "Mythique", "weapon", "Épée"),
+    SSS: () => sample("SSS", "SSS", "Couronne du Souverain des Astres", "Artefact"),
+    mid: () => sample("A", "mid", "Armure du Veilleur", "Épique", "armor", "Armure"),
+    low: () => sample("C", "low", "Dague effilée", "Rare", "weapon", "Dague")
+  }[tier]?.() || sample("S", "S", "Arc des Vents Lointains", "Légendaire", "weapon", "Arc");
   res.splice(6, 0, top); res[9].dup = true; res[9].frag = { c: "stellar", n: 3 };
   res.forEach((x, i) => { if (String(x.id).startsWith("demo-")) x.motif = i === 6 && tier !== "SSS" ? ({ S: 10, SS: 3, mid: 5, low: 3 }[tier] ?? 10) : i; });
-  return { pid: "demo", user: game.user.id, actor: { name: game.user.character?.name || game.user.name }, banner: { name: "Aperçu des animations", color: "#6f8cff", color2: "#f5c518" }, results: res, gain: { stellar: 3, astral: 0 }, best: tier, fake: fake !== undefined ? fake : fakeTier(tier, (Number(setting("fakeRate")) || 0) / 100), n: 10 };
+  return { pid: "demo", sampleCatalogue, user: game.user.id, actor: { name: game.user.character?.name || game.user.name }, banner: { name: "Aperçu des animations", color: "#6f8cff", color2: "#f5c518" }, results: res, gain: { stellar: 3, astral: 0 }, best: tier, fake: fake !== undefined ? fake : fakeTier(tier, (Number(setting("fakeRate")) || 0) / 100), n: 10 };
 }

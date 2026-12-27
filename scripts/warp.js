@@ -5,9 +5,9 @@ import {
   itemPic, pityRank, catDB, catApi, ensureVisuals, worldEvent
 } from "./data.js";
 import { gmDo, effectiveRates, ticketPulls, ticketCount, canPayTickets, onBroadcast } from "./engine.js";
-import { Scene } from "./scene.js";
+import { Scene, demoShow } from "./scene.js";
 import { Lobby } from "./lobby.js";
-import { Voice, load, playOnce, volPop, closeVolume } from "./audio.js";
+import { Voice, load, bindSounds, prepareExpress, playOnce, volPop, closeVolume } from "./audio.js";
 export { playOnce };
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const percent = n => Number(n || 0).toLocaleString("fr-FR", { maximumFractionDigits: 5 }) + " %";
@@ -15,6 +15,11 @@ export const badge = (r, cls = "") => `<span class="gm-badge ${cls}" style="--rc
 const icon = name => `<i class="fa-solid fa-${name}" aria-hidden="true"></i>`;
 const frIcon = c => `<i class="fr ${esc(c)}"></i>`;
 const cssImage = url => `url('${esc(absUrl(url).replaceAll("'", "%27"))}')`;
+function passIcon(b) {
+  const preferred = b.tickets?.find(t => TICKETS[t.ref])?.ref;
+  const e = TICKETS[preferred || (b.kind === "limited" ? "gm-orbis-p" : "gm-orbis")];
+  return `<img class="gw-pass" src="${esc(itemPic(e))}" alt="" decoding="async">`;
+}
 const defaultArt = (b, small) => `modules/${MOD}/assets/${b.kind === "limited" ? "souverain" : "createur"}${small ? "-mini" : ""}.webp`;
 export const bgOf = b => b.img?.bg ? cssImage(b.img.bg) : b.img?.art ? "none" : cssImage(defaultArt(b, false));
 export const thumbOf = b => cssImage(b.img?.thumb || b.img?.bg || b.img?.art || defaultArt(b, true));
@@ -96,7 +101,10 @@ export function bannerMainHTML(b, { actor = null, ph = false, pool = poolOf(b) }
         ${guarantees(b, actor, ranks)}
         ${items.length ? `<h3>${b.showcase?.length ? "Sélection" : b.featured?.length ? "À l’affiche" : "Aperçu des lots"}</h3>
         <div class="gw-row">${preview}</div>` : `<p class="gw-unavailable">${catDB() ? "Aucun lot disponible avec ces taux." : "Le Catalogue est indisponible."}</p>`}
-        ${ph ? "" : `<button type="button" data-a="details">${icon("circle-info")} Taux et détails ${icon("chevron-right")}</button>`}
+        ${ph ? "" : `<div class="gw-explore">
+          <button type="button" data-a="details">${icon("circle-info")} Taux et détails</button>
+          <button type="button" data-a="preview" title="Voir le voyage de l’Express sans dépenser de Gold ni de ticket">${icon("circle-play")} Aperçu gratuit</button>
+        </div>`}
       </div>
     </div>`;
 }
@@ -104,6 +112,7 @@ const emblem = `<svg class="gw-sigil" aria-hidden="true" viewBox="0 0 56 56" fil
   <circle cx="28" cy="28" r="18"/><path d="M28 0L32 23L52 28L32 32L28 56L24 32L4 28L24 23Z" fill="currentColor" stroke="none"/>
   <path d="M11 11L45 45M11 45L45 11M4 23A25 25 0 0 1 23 4M33 52A25 25 0 0 0 52 33"/>
   <path d="M28 21L31 28L28 35L25 28Z" fill="#071126" stroke="none"/></svg>`;
+const modeLabel = () => ({ classic: "Classique", instant: "Instantané", light: "Léger" })[setting("sceneMode")] || "Express";
 function header(actors, actor, b) {
   const who = actors.length > 1 ? `<select data-k="actor" aria-label="Personnage">${actors.map(a => `<option value="${esc(a.id)}"${a === actor ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`
     : `<span class="gw-who">${esc(actor?.name || "Aucun personnage")}</span>`;
@@ -112,12 +121,12 @@ function header(actors, actor, b) {
   return `<header class="gw-top"><div class="gw-brand">${emblem}<b>Appel des Étoiles</b></div>
     <div class="gw-wallet">${who}
     ${actor ? balance("Gold", icon("coins"), goldOf(actor), "gold")
-        + (b?.tickets?.length ? balance("Tirages en tickets", icon("ticket"), ticketPulls(actor, b), "tickets") : "")
+        + (b?.tickets?.length ? balance("Tirages en tickets", passIcon(b), ticketPulls(actor, b), "tickets") : "")
         + balance(fragName("stellar"), frIcon("stellar"), wallet.stellar, "frags")
         + balance(fragName("astral"), frIcon("astral"), wallet.astral, "frags") : ""}</div>
     <div class="gw-controls">${game.user.isGM ? `<button data-a="edit" title="Éditeur de bannières">${icon("pen-ruler")}<span>Éditer</span></button>
       <button data-a="gmtools" title="Offrir des tirages ou imposer un résultat">${icon("crown")}<span>MJ</span></button>` : ""}
-      <button data-a="prefs" title="Révélation et spectateurs" aria-label="Révélation et spectateurs">${icon("sliders")}</button>
+      <button data-a="prefs" title="Révélation et spectateurs · ${modeLabel()}" aria-label="Révélation et spectateurs · ${modeLabel()}">${icon("sliders")}<span>${modeLabel()}</span></button>
       <button data-a="vol" title="Volume" aria-label="Volume">${icon("volume-high")}</button></div></header>`;
 }
 function navigation(list, sel) {
@@ -140,16 +149,42 @@ function payment(b, actor, pay, ready, busy) {
       ? spend !== null ? "" : "Tickets incompatibles ou insuffisants"
       : goldOf(actor) >= cost ? "" : "Gold insuffisant");
     return `<button class="gw-pull" data-a="pull" data-n="${n}" data-cost="${cost}" title="${problem || `Synthétiser ×${n}`}"${problem ? " disabled" : ""}>
-      <strong>Synthétiser <b>×${n}</b></strong><small>${useTickets ? `${icon("ticket")} ${spend === null ? "Indisponible" : `${spend} ticket${spend > 1 ? "s" : ""}`}` : cost ? `${icon("coins")} ${fmt(cost)} Gold` : "Gratuit"}</small></button>`;
+      <span class="gw-costicon" aria-hidden="true">${useTickets ? passIcon(b) : cost ? '<img src="' + esc(absUrl("modules/" + MOD + "/assets/lots/relics-0.webp")) + '" alt="">' : emblem}</span>
+      <span class="gw-label"><strong>Synthétiser <b>×${n}</b></strong><small>${useTickets ? `${spend === null ? "Indisponible" : `${spend} ticket${spend > 1 ? "s" : ""}`}` : cost ? `${fmt(cost)} Gold` : "Gratuit"}</small></span></button>`;
   };
   return `<div class="gw-pay"><small>${reason || "Paiement"}</small><div>
     <button data-a="pay" data-v="gold" aria-pressed="${!useTickets}">${icon("coins")} Gold</button>
-    ${tickets ? `<button data-a="pay" data-v="ticket" aria-pressed="${useTickets}">${icon("ticket")} Tickets</button>` : ""}</div></div>
+    ${tickets ? `<button data-a="pay" data-v="ticket" aria-pressed="${useTickets}">${passIcon(b)} Tickets</button>` : ""}</div></div>
     <div class="gw-actions">${button(1)}${button(10)}</div>`;
 }
 
-/* musique d'ambiance de la page (Website BGM) */
-const BGM = { v: new Voice(), on: false, start() { if (this.on || !setting("assetPath") || setting("muted") || !setting("musicVol")) return; this.on = true; this.v.startMusic("bgm", 0.45, { fadeIn: 1.2 }); }, stop() { this.on = false; this.v.stopMusic(0.8); }, duck(d) { if (!this.on) { if (!d && WarpApp.instance?.rendered) this.start(); return; } this.v.fade(d ? 0 : 0.45, 0.6); } };
+// La fenêtre n’attend jamais le téléchargement de l’ambiance.
+const BGM = {
+  v: new Voice(), key: null, request: 0,
+  async start() {
+    if (setting("muted") || !setting("musicVol")) return;
+    const key = setting("sceneMode") === "classic" && setting("assetPath") ? "bgm" : "meridien";
+    if (key === this.key) return;
+    const request = ++this.request;
+    const buf = await load(key);
+    const app = WarpApp.instance;
+    if (!buf || request !== this.request || !app?.rendered || document.hidden || app.minimized
+        || app._msFsMin || Scene.current || Lobby.current || setting("muted") || !setting("musicVol")) return;
+    this.key = key;
+    this.v.startMusic(key, .45, { fadeIn: 1.2 });
+  },
+  stop() { this.request++; this.key = null; this.v.stopMusic(.6); },
+  duck(lower) {
+    if (lower) this.request++;
+    if (this.key) this.v.fade(lower ? 0 : .45, .45);
+    else if (!lower && WarpApp.instance?.rendered) this.start();
+  }
+};
+Hooks.on("gachaAudioChanged", () => {
+  if (!WarpApp.instance?.rendered) return;
+  if (setting("muted") || !setting("musicVol")) BGM.stop();
+  else if (!Scene.current && !Lobby.current) BGM.start();
+});
 Hooks.on("gachaSceneClosed", () => { if (WarpApp.instance?.rendered && !WarpApp.instance.minimized && !WarpApp.instance._msFsMin) BGM.duck(false); });
 document.addEventListener("visibilitychange", () => { if (Scene.current || !WarpApp.instance?.rendered) return; if (document.hidden) BGM.duck(true); else if (!WarpApp.instance.minimized && !WarpApp.instance._msFsMin) BGM.duck(false); });
 
@@ -187,6 +222,7 @@ export class WarpApp extends ApplicationV2 {
     position: { width: 1280, height: 760 } };
   static async macroPull(banner, actorId, count = 1, pay = "gold") {
     if (pending || Scene.current || Lobby.current) return null;
+    if (setting("sceneMode") === "express") prepareExpress();
     pending = true;
     try {
       const show = await gmDo("pull", { banner, actor: game.actors.get(actorId)?.uuid, count, pay,
@@ -262,6 +298,7 @@ export class WarpApp extends ApplicationV2 {
     schedule();
   }
   _replaceHTML(html, content) {
+    bindSounds(this.element);
     const scroll = content.querySelector(".gw-thumbs");
     const x = scroll?.scrollLeft || 0, y = scroll?.scrollTop || 0;
     content.innerHTML = html;
@@ -286,11 +323,9 @@ export class WarpApp extends ApplicationV2 {
   _onFirstRender() {
     // Les médias n'interviennent ni dans le premier affichage ni dans les clics suivants.
     const ready = () => this.rendered && WarpApp.instance === this;
-    ensureVisuals().then(() => { if (ready() && !pending) this.render(); });
+    if (setting("catalogueArt")) ensureVisuals().then(() => { if (ready() && !pending) this.render(); });
     if (!catDB() && catApi()?.loadBase) catApi().loadBase().then(() => { if (ready()) this.render(); }).catch(e => console.warn(MOD, e));
-    if (setting("assetPath") && !setting("muted") && setting("musicVol")) load("bgm").then(buf => {
-      if (buf && ready() && !document.hidden && !this.minimized && !this._msFsMin && !Scene.current && !Lobby.current) BGM.start();
-    });
+    BGM.start();
   }
   _onClose() {
     clearTimeout(this.availabilityTimer);
@@ -309,7 +344,19 @@ export class WarpApp extends ApplicationV2 {
       return this.render();
     }
     if (action === "history") return HistoryApp.open();
-    if (action === "prefs") return preferences();
+    if (action === "prefs") {
+      const current = setting("sceneMode");
+      await preferences();
+      if (this.rendered && current !== setting("sceneMode")) { BGM.stop(); BGM.start(); this.render(); }
+      return;
+    }
+    if (action === "preview") {
+      if (Scene.current || Lobby.current) return;
+      prepareExpress();
+      const demo = demoShow("SSS", null, { sampleCatalogue: false });
+      BGM.duck(true);
+      return Scene.play(demo, { mode: "express" });
+    }
     if (action === "vol") return volPop(el);
     if (action === "prize") return prizeDialog(itemById(el.dataset.id));
     if (action === "shop") return this.openShop();
@@ -353,6 +400,7 @@ export class WarpApp extends ApplicationV2 {
     }
     if (pay === "gold" && goldOf(actor) < displayedCost) return ui.notifications.warn("Gold insuffisant.");
     if (pay === "ticket" && !canPayTickets(actor, b, n)) return ui.notifications.warn("Il faut des tickets correspondant exactement au nombre de tirages.");
+    if (setting("sceneMode") === "express") prepareExpress();
     pending = true; this._lastPull = Date.now();
     const solo = setting("lobbyAccept") === "solo";
     let lobby, launched = false;
@@ -364,7 +412,7 @@ export class WarpApp extends ApplicationV2 {
         this.waitingForRoom = false;
         if (!lobby || !this.rendered) return;
       }
-      playOnce("pay", .8);
+      playOnce(pay === "ticket" ? "stamp" : "pay", .8);
       const show = await gmDo("pull", { banner: b.id, actor: actor.uuid, count: n, pay, expectedCost: displayedCost,
         lid: lobby?.lid || null, members: lobby?.members || [], solo });
       if (!show) return;
@@ -392,6 +440,7 @@ function invalidate() {
 for (const hook of ["updateSetting", "createSetting", "deleteSetting"]) Hooks.on(hook, st => {
   const key = String(st.key || "");
   if (key === `${MOD}.history`) foundry.applications.instances.get("gm-history")?.render();
+  if (key === `${MOD}.catalogueArt`) ensureVisuals().then(invalidate);
   if (key === `${MOD}.banners` || [".delta", ".season", ".picPath"].some(k => key === CAT + k)) invalidate();
   if (key === CAT + ".shop" && WarpApp.instance && bannerById(WarpApp.instance.sel)?.pool?.blocks?.length) invalidate();
 });
@@ -484,6 +533,7 @@ export class HistoryApp extends ApplicationV2 {
       <button data-a="next" ${this.page + 1 < pages ? "" : "disabled"}>›</button></div></div>`;
   }
   _replaceHTML(html, content) {
+    bindSounds(this.element);
     content.innerHTML = html;
     const root = content.querySelector(".gh");
     root.onchange = ({ target }) => {
@@ -548,7 +598,7 @@ export async function gmTools(b) {
   }
 }
 export async function demoMenu() {
-  const { demoShow } = await import("./scene.js");
+  if (setting("sceneMode") === "express") prepareExpress();
   let fake = false; const cb = (ev, btn) => { fake = !!btn.form?.fake?.checked; return btn.dataset.action; };
   const t = await DialogV2.wait({ window: { title: "Tester les animations", icon: "fa-solid fa-clapperboard" }, classes: ["gm-app", "gm-dialog"], content: `<p>Rejoue une synthèse ×10 fictive (aucun objet créé, rien n'est dépensé) avec, au milieu, un objet du palier choisi.</p><label class="gm-check"><input type="checkbox" name="fake"> Fausse alerte de rareté (rangs S, SS, SSS)</label>`,
     buttons: [{ action: "low", label: "Commun", callback: cb }, { action: "mid", label: "A / B", callback: cb }, { action: "S", label: "Rang S", callback: cb }, { action: "SS", label: "Rang SS", callback: cb }, { action: "SSS", label: "Rang SSS", default: true, callback: cb }], rejectClose: false });

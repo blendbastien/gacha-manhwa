@@ -1,7 +1,7 @@
 /* Salle de synthèse. Une salle active par client ; le MJ fixe le départ commun. */
 import { esc, setting, absUrl, img, relationOf, userActor, uid } from "./data.js";
 import { broadcast, onBroadcast } from "./engine.js";
-import { Voice } from "./audio.js";
+import { bindSounds, Voice } from "./audio.js";
 
 const REL = {
   group: { cls: "group", key: "embGroup", label: "Groupe" },
@@ -89,6 +89,7 @@ export class Lobby {
       <footer class="gr-buttons">${this.isHost ? '<button data-la="cancel">Annuler</button><button class="gr-main" data-la="go">Lancer la synthèse</button>' : '<button data-la="leave">Quitter la salle</button>'}</footer>
     </div>`;
     this.prevFocus = document.activeElement;
+    bindSounds(el);
     document.body.appendChild(el);
     el.focus({ preventScroll: true });
     el.addEventListener("click", ev => {
@@ -215,6 +216,7 @@ onBroadcast("lobby-open", (st, from) => {
   el.dataset.host = from;
   el.innerHTML = `<div><b>${esc(game.users.get(from).name)}</b> prépare une synthèse ×${st.n}<small>${esc(st.banner.name)}</small></div>
     <button data-w>Rejoindre</button><button data-x title="Ignorer">×</button>`;
+  bindSounds(el);
   box.appendChild(el);
   const timer = setTimeout(() => dismiss(st.lid), Math.max(1000, (Number(st.timeout) || 30) * 1000));
   const kill = () => { clearTimeout(timer); el.remove(); invites.delete(st.lid); };

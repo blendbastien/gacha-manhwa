@@ -5,7 +5,7 @@ import { WarpApp, HistoryApp, thumbOf } from "./warp.js";
 import { Scene, demoShow } from "./scene.js";
 import { ShopApp } from "./shop.js";
 import "./lobby.js";
-import { applyVolumes } from "./audio.js";
+import { applyVolumes, playOnce } from "./audio.js";
 import { DiagApp } from "./diag.js";
 import { EditorApp } from "./editor.js";
 const openEditor = id => game.user.isGM ? EditorApp.open(id) : null;
@@ -21,7 +21,7 @@ Hooks.once("init", () => {
   game.settings.register(MOD, "menuIcons", { name: "Icônes du pack dans le Menu Manhwa", hint: "Remplace les icônes des onglets du Menu par celles du pack d'images (si le pack est présent).", scope: "world", config: true, type: Boolean, default: true, onChange: () => refreshMenu() });
   game.settings.registerMenu(MOD, "openMenu", { name: "Appel des Étoiles", label: "Ouvrir", hint: "Ouvre le Synthétiseur (page des bannières).", icon: "fa-solid fa-wand-magic-sparkles", type: WarpMenu, restricted: false });
   game.settings.registerMenu(MOD, "editorMenu", { name: "Éditeur des bannières", label: "Éditer", hint: "Créer et régler les bannières, leurs images, leurs lots, leurs taux, la pitié, les fragments et le dossier des sons et vidéos.", icon: "fa-solid fa-pen-ruler", type: EditorMenu, restricted: true });
-  game.settings.register(MOD, "assetPath", { name: "Dossier du pack d'assets", hint: "Dossier de ta bibliothèque de fichiers qui contient snd/, vid/ et img/ (sons, vidéos et images).", scope: "world", config: true, type: String, default: "gacha-manhwa-assets", filePicker: "folder", onChange: () => { resolveAssets(true); applyAssetVars().then(refreshMenu); } });
+  game.settings.register(MOD, "assetPath", { name: "Dossier du pack classique", hint: "Dossier facultatif des anciens sons, vidéos, images et modèles. Le voyage de l’Express est intégré au module.", scope: "world", config: true, type: String, default: "gacha-manhwa-assets", filePicker: "folder", onChange: () => { resolveAssets(true); applyAssetVars().then(refreshMenu); } });
   game.settings.register(MOD, "lobbyOn", { name: "Salle de Synthèse (lobby)", hint: "Avant une synthèse, le lanceur attend que les autres joueurs rejoignent pour regarder.", scope: "world", config: true, type: Boolean, default: true });
   game.settings.register(MOD, "lobbyTimeout", { name: "Lancement automatique du lobby (secondes)", hint: "La synthèse part toute seule après ce délai. 0 = le lanceur décide.", scope: "world", config: true, type: Number, range: { min: 0, max: 180, step: 5 }, default: 30 });
   game.settings.register(MOD, "lobbyAccept", { name: "Spectateurs de mes synthèses", hint: "Qui peut rejoindre ta Salle de Synthèse.", scope: "user", config: true, type: String, choices: { all: "Tout le monde, automatiquement", friends: "Mon groupe et mes amis seulement", manual: "Je valide chaque spectateur", solo: "Personne (synthétiser seul)" }, default: "all" });
@@ -33,19 +33,23 @@ Hooks.once("init", () => {
   game.settings.register(MOD, "historyMax", { name: "Synthèses gardées par joueur", scope: "world", config: true, type: Number, default: 300 });
   game.settings.register(MOD, "watch", { name: "Synthèses des autres joueurs", hint: "Quand un autre joueur prépare une synthèse : rejoindre sa Salle de Synthèse pour regarder.", scope: "user", config: true, type: String, choices: { ask: "Me proposer de rejoindre", always: "Rejoindre automatiquement", never: "Ne rien afficher" }, default: "ask" });
   game.settings.register(MOD, "sceneMode", {
-    name: "Révélation des synthèses", hint: "Le mode léger fonctionne sans pack. Le voyage classique charge les effets au moment du tirage.",
-    scope: "client", config: true, type: String, default: "light",
-    choices: { light: "Révélation légère", instant: "Résultats immédiats", classic: "Voyage classique (2D ou 3D)" }
+    name: "Révélation des synthèses", hint: "L’Express du Méridien et la révélation légère fonctionnent sans pack. Chaque joueur choisit sa mise en scène.",
+    scope: "client", config: true, type: String, default: "express",
+    choices: { express: "Express du Méridien", light: "Révélation légère", instant: "Résultats immédiats", classic: "Voyage classique (2D ou 3D)" }
+  });
+  game.settings.register(MOD, "catalogueArt", {
+    name: "Utiliser les icônes du Catalogue", hint: "Remplace les illustrations du synthétiseur par les icônes du Catalogue. Les images personnalisées restent prioritaires.",
+    scope: "world", config: true, type: Boolean, default: false, onChange: () => loadHdIcons()
   });
   game.settings.register(MOD, "anim3d", { name: "Voyage classique en 3D (Hyperligne)", hint: "Décocher si l'ordinateur peine : une version 2D plus légère est utilisée.", scope: "client", config: true, type: Boolean, default: true });
-  game.settings.register(MOD, "hdIcons", { name: "Icônes haute définition", hint: "Icônes du Catalogue agrandies par IA (dossier catalogue-icones/armure2-hd-x4 de la bibliothèque). « Non » garde les icônes d’origine.", scope: "world", config: true, type: Number, choices: { 0: "Non", 2: "×2", 3: "×3", 4: "×4" }, default: 4, onChange: () => loadHdIcons() });
+  game.settings.register(MOD, "hdIcons", { name: "Haute définition du Catalogue", hint: "Pour les icônes du Catalogue uniquement, si le pack haute définition est installé.", scope: "world", config: true, type: Number, choices: { 0: "Non", 2: "×2", 3: "×3", 4: "×4" }, default: 4, onChange: () => loadHdIcons() });
   game.settings.register(MOD, "tram3d", { name: "Tram détaillé dans l'ouverture 3D", hint: "Le vrai tram du pack (modèle 3D, environ 6 Mo, chargé une fois par session). Décocher sur un ordinateur modeste : le train dessiné reprend sa place.", scope: "client", config: true, type: Boolean, default: true });
-  game.settings.register(MOD, "musicVol", { name: "Volume de la musique", scope: "client", config: true, type: Number, range: { min: 0, max: 100, step: 5 }, default: 60, onChange: () => applyVolumes() });
-  game.settings.register(MOD, "sfxVol", { name: "Volume des effets", scope: "client", config: true, type: Number, range: { min: 0, max: 100, step: 5 }, default: 85, onChange: () => applyVolumes() });
-  game.settings.register(MOD, "muted", { scope: "client", config: false, type: Boolean, default: false });
+  game.settings.register(MOD, "musicVol", { name: "Volume de la musique", scope: "client", config: true, type: Number, range: { min: 0, max: 100, step: 5 }, default: 60, onChange: () => { applyVolumes(); Hooks.callAll("gachaAudioChanged"); } });
+  game.settings.register(MOD, "sfxVol", { name: "Volume des effets", scope: "client", config: true, type: Number, range: { min: 0, max: 100, step: 5 }, default: 85, onChange: () => { applyVolumes(); Hooks.callAll("gachaAudioChanged"); } });
+  game.settings.register(MOD, "muted", { scope: "client", config: false, type: Boolean, default: false, onChange: () => { applyVolumes(); Hooks.callAll("gachaAudioChanged"); } });
 
   /* trois onglets dans le Menu de la fiche Manhwa : Appel des Étoiles, Boutique stellaire, Catalogue (ils ouvrent aussi leur fenêtre) */
-  const act = (app, a, el) => { if (a === "gOpen") WarpApp.open({ banner: el.dataset.id, actor: app.actor?.id }); if (a === "gShop") ShopApp.open(app.actor?.id); if (a === "gHist") HistoryApp.open(); if (a === "gCat") openCatalogue(); };
+  const act = (app, a, el) => { playOnce("click", .52); if (a === "gOpen") WarpApp.open({ banner: el.dataset.id, actor: app.actor?.id }); if (a === "gShop") ShopApp.open(app.actor?.id); if (a === "gHist") HistoryApp.open(); if (a === "gCat") openCatalogue(); };
   /* la fenêtre ouverte depuis le Menu prend sa place (Manhwa Sheet ≥ 1.18 ajoute le bouton « ‹ Menu ») */
   const place = (w, pos) => whenRendered(w).then(() => { if (pos) w.setPosition(fitPos(pos)); return w; });
   const openWarp = ({ actor, pos } = {}) => place(WarpApp.open({ actor: actor?.id }), pos);
@@ -117,7 +121,7 @@ Hooks.once("ready", async () => {
   if (game.user.isGM && game.users.activeGM?.id === game.user.id) await migrate();
 });
 
-/* première ouverture : deux bannières d'exemple et une boutique vide */
+/* Première ouverture du monde. */
 async function seed() {
   try { await game.modules.get(CAT)?.api?.loadBase?.(); } catch (e) { console.warn(MOD, e); }
   if (setting("seeded") || setting("banners")?.length) return;

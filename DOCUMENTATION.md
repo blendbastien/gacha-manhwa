@@ -1,4 +1,4 @@
-# Appel des Étoiles · Guide 2.0.0
+# Appel des Étoiles · Guide 2.1.0
 
 ## Joueurs
 
@@ -6,20 +6,27 @@
 2. Choisissez la bannière. Cliquez sur un objet pour le consulter ou ouvrez **Taux et détails** pour connaître les règles. La sélection illustrée est un aperçu des lots.
 3. Choisissez **Gold** ou **Tickets**. Les deux commandes affichent le prix exact de l’action. Un ticket valant dix tirages finance un ×10 entier. Le paiement par tickets cherche une combinaison exacte.
 4. Si la salle est active et que des spectateurs peuvent vous rejoindre, lancez la synthèse ou attendez la fin du décompte. Annuler la salle avant le départ ne coûte rien.
-5. Les objets sont remis sur la fiche avant leur apparition à l’écran. **Passer** permet de voir le récapitulatif. Fermer les résultats conserve les objets.
+5. Les objets sont remis sur la fiche avant leur apparition à l’écran. **Tout passer** permet de voir le récapitulatif. Fermer les résultats conserve les objets.
 6. Pour convertir des gains, sélectionnez-les puis confirmez la déconstruction. Les exemplaires que vous possédiez avant le tirage sont protégés. Les doublons déjà convertis, les cosmétiques et les objets d’un autre joueur ne sont pas sélectionnables.
 
 **Historique** filtre les tirages par joueur, bannière et rang. **Boutique stellaire** échange les fragments ou le Gold contre les offres du MJ. Vérifiez le montant et le solde restant avant de confirmer l’achat. Les limites s’appliquent par personnage selon la période choisie.
 
 ## Révélation et spectateurs
 
-Chaque joueur peut choisir son mode avec le bouton de réglage dans la barre du haut.
+Cliquez sur **Aperçu gratuit** sous les objets pour essayer le voyage du Méridien, même si les tirages sont réglés sur **Instantané**. Les dix lots de cet aperçu sont fictifs. L’aperçu laisse intacts l’historique, les garanties et le solde de la fiche.
+
+Le bouton aux curseurs dans la barre du haut indique le mode actif. Chaque joueur peut choisir **Révélation des synthèses → Express du Méridien** pour activer le voyage sur son poste. En fenêtre étroite, seule l’icône des curseurs apparaît.
 
 | Mode | Comportement |
 | --- | --- |
+| Express du Méridien | Mode par défaut. Voyage de 6,4 secondes puis découverte individuelle des lots. Les mouvements réduits conservent les étapes de la scène avec des déplacements et des éclats atténués. |
 | Révélation légère | Courte révélation du meilleur lot, puis résumé trié. Aucun moteur 3D ni vidéo. |
-| Résultats immédiats | Affiche directement les gains. Ce mode s’applique aussi si le système demande de réduire les animations. |
+| Résultats immédiats | Affiche directement les gains. Les anciens modes léger et classique l’utilisent lorsque les mouvements réduits sont demandés. |
 | Voyage classique | Cinématique historique, avec Hyperligne 2D ou 3D selon les réglages du poste. |
+
+Pendant le voyage, cliquez au centre ou utilisez **Entrée**, **Espace** ou **→** pour avancer d’une étape. **Tout passer** ou **Échap** ouvre le bilan. Appuyez sur **Échap** au bilan pour fermer. La synthèse a déjà été validée par le MJ au départ du train.
+
+Le haut-parleur ouvre les réglages séparés de musique et d’effets. L’écran des bannières possède une ambiance instrumentale originale qui s’efface pendant la scène. Les dix bruitages du module couvrent entre autres le changement de bannière, l’achat, le compostage, le voyage et les révélations.
 
 Les deux préférences de spectateurs suivent le compte Foundry. En mode solo, la synthèse n’invite personne. La publication dans le chat, les annonces rares et l’historique partagé dépendent toujours des règles du monde. Les réglages de volume et de rendu sont propres à chaque poste.
 
@@ -41,7 +48,13 @@ L’éditeur du MJ sépare les opérations en sept onglets.
 
 Les modifications des bannières restent dans un brouillon jusqu’à **Enregistrer** ou **Voir la page**. Si un autre MJ enregistre entre-temps, la sauvegarde est refusée pour préserver son travail. Les réglages généraux, l’univers et les offres de la Boutique stellaire ont leur propre sauvegarde.
 
-Dans **Boutique stellaire → Gérer**, créez une section et ajoutez des articles, des tickets Orbis ou des cosmétiques. Réglez la monnaie, le prix, les limites et le renouvellement par offre. La recherche et les pages de 24 offres limitent le nombre de cartes à afficher.
+Dans **Boutique stellaire → Gérer**, créez une section et ajoutez des articles, des tickets Orbis ou des cosmétiques. Réglez la monnaie, le prix, les limites et le renouvellement par offre. La recherche et les pages de 24 offres limitent le nombre de cartes à afficher. Les sections courtes présentent les illustrations en grand. Les commandes de quantité **−**, **+** et **Max** tiennent compte du solde et du stock. Le total est recalculé avant l’achat.
+
+## Illustrations
+
+Les deux tickets Orbis, le décor et les illustrations des lots sont livrés en WebP. Les 36 lots SSS du Catalogue 5.1.0 sont associés à leur identifiant. Les autres lots utilisent 250 illustrations partagées. Le module tient compte du type, de la catégorie, du sous-type et du nom, y compris pour de nouveaux objets. Quand aucun dessin ne correspond exactement, le module montre le sujet le plus proche de la famille.
+
+Les images personnalisées et les aperçus des cosmétiques restent prioritaires. Le MJ peut activer **Utiliser les icônes du Catalogue** pour retrouver l’ancienne présentation et son option haute définition. Le module ne remplace pas les images des objets déjà présents dans les inventaires.
 
 ## Règles de tirage
 
@@ -53,11 +66,11 @@ Dans **Boutique stellaire → Gérer**, créez une section et ajoutez des articl
 
 ## Données et diagnostic
 
-La version 2 reprend la release 1.27.0, les réglages du monde, les préférences utilisateur, les compteurs, le portefeuille, les offres et les identifiants de bannières existants. Le mode de révélation est un nouveau réglage client. Les anciennes préférences 3D restent disponibles dans le voyage classique.
+La version 2.1.0 conserve les réglages du monde, les préférences utilisateur, les compteurs, le portefeuille, les offres et les identifiants de bannières existants. Le mode de révélation reste enregistré par poste. Les anciennes préférences 3D restent disponibles dans le voyage classique.
 
 Les opérations passent par le MJ et le verrou de personnage de la suite Manhwa. Les paiements et les compteurs sont regroupés. Si une opération sur les documents échoue, le module tente de restaurer les modifications précédentes. En cas de coupure, vérifiez l’historique et la fiche avant de relancer. Si une restauration est incomplète, une alerte est envoyée au MJ. Les reçus de déconstruction sont temporaires et limités aux 256 derniers tirages avec objets de la session du MJ. Un changement ou rechargement du MJ peut interrompre cette option. Les objets déjà remis restent sur la fiche.
 
-Les illustrations de base sont livrées en WebP. Les anciens médias restent externes. Le dossier indiqué dans les réglages peut contenir `snd/`, `vid/`, `img/` et `3d/`. Lancez **Diagnostic** pour contrôler ce pack et les capacités du poste. Three.js r160 est fourni sous licence MIT dans `vendor/`.
+Le voyage du Méridien fonctionne sans moteur 3D et sans pack externe. Les anciens médias restent externes. Le dossier indiqué dans les réglages peut contenir `snd/`, `vid/`, `img/` et `3d/`. Lancez **Diagnostic** pour vérifier les médias intégrés et le son. En mode classique, le diagnostic contrôle aussi le pack externe et la 3D. Three.js r160 est fourni sous licence MIT dans `vendor/`.
 
 ## Macros
 

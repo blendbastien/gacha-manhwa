@@ -406,7 +406,7 @@ function remember(pid, actor, user, results) {
 
 async function draw({ banner, count = 1, pay = "gold", expectedCost }, actor, user) {
   await ensureCatalogue();
-  if (!vis() && catApi()?.visual) await loadVis();
+  if (setting("catalogueArt") && !vis() && catApi()?.visual) await loadVis();
   const b = bannerById(banner);
   if (!b || (!user.isGM && !bannerLive(b))) return fail("Cette bannière n'est pas ouverte.");
   if (![1, 10].includes(count) || !["gold", "ticket"].includes(pay)) return fail("Tirage invalide.");

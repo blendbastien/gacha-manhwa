@@ -1,6 +1,6 @@
 /* Gacha Manhwa — diagnostic : vérifie en un clic ce qui fait souvent « que ça ne marche pas » chez un joueur
  * (pack introuvable, fichiers manquants, 3D indisponible, son bloqué, MJ absent, versions). */
-import { MOD, CAT, esc, setting, ASSETS, asset, absUrl, resolveAssets } from "./data.js";
+import { MOD, CAT, esc, setting, ASSETS, asset, localAsset, SFX, absUrl, resolveAssets } from "./data.js";
 import { ac, load, outLatency } from "./audio.js";
 const { ApplicationV2 } = foundry.applications.api;
 
@@ -17,24 +17,33 @@ export async function runDiag() {
   const cat = game.modules.get(CAT); add(cat?.active ? OK : KO, "Catalogue", cat?.active ? `actif (${cat.version})` : "module Catalogue inactif : les bannières n'ont plus d'objets");
   /* MJ */
   const gm = game.users.activeGM ?? game.users.find(u => u.isGM && u.active); add(gm ? OK : WARN, "MJ connecté", gm ? gm.name : "aucun : les synthèses et achats passent par le MJ");
-  /* pack */
-  const base = String(setting("assetPath") || ""); await resolveAssets(true);
-  if (!base) add(KO, "Pack d'assets", "aucun dossier réglé");
-  else {
-    const keys = Object.keys(ASSETS); const res = await pool(keys, 8, async k => [k, await head(asset(k))]); const miss = res.filter(x => !x[1]).map(x => ASSETS[x[0]]);
-    const grp = p => miss.filter(m => m.startsWith(p)).length; const tot = p => Object.values(ASSETS).filter(v => v.startsWith(p)).length;
-    add(miss.length === keys.length ? KO : miss.length ? WARN : OK, "Pack d'assets", `« ${esc(base)} » : ${keys.length - miss.length} / ${keys.length} fichiers trouvés`);
-    for (const [p, n] of [["snd/", "Sons"], ["vid/", "Vidéos"], ["img/", "Images"], ["3d/", "3D (tram, train, planète, éclairage)"]]) { const m = grp(p); add(m ? (m === tot(p) ? KO : WARN) : OK, n, m ? `${m} manquant(s) : ${miss.filter(x => x.startsWith(p)).slice(0, 8).map(esc).join(", ")}${m > 8 ? "…" : ""}` : `${tot(p)} / ${tot(p)}`); }
+  const mode = setting("sceneMode");
+  const label = game.settings.settings.get(MOD + ".sceneMode")?.choices?.[mode] || mode;
+  add(OK, "Révélation", esc(label) + (mode === "instant" ? " · choisissez Express pour voir le voyage" : ""));
+  const files = [...new Set(Object.values(SFX)), "meridien", "i_ticketStd", "i_ticketLim"].map(localAsset);
+  files.push(`modules/${MOD}/assets/meridien.webp`);
+  const checked = await pool(files, 4, head);
+  const count = checked.filter(Boolean).length;
+  add(count === files.length ? OK : WARN, "Express du Méridien", `${count} / ${files.length} médias intégrés`);
+  if (mode === "classic") {
+    const base = String(setting("assetPath") || ""); await resolveAssets(true);
+    if (!base) add(WARN, "Pack classique", "Dossier non configuré, le mode Express reste disponible.");
+    else {
+      const keys = Object.keys(ASSETS).filter(k => !localAsset(k)); const res = await pool(keys, 8, async k => [k, await head(asset(k))]); const miss = res.filter(x => !x[1]).map(x => ASSETS[x[0]]);
+      const grp = p => miss.filter(m => m.startsWith(p)).length; const tot = p => keys.filter(key => ASSETS[key].startsWith(p)).length;
+      add(miss.length === keys.length ? KO : miss.length ? WARN : OK, "Pack d'assets", `« ${esc(base)} » : ${keys.length - miss.length} / ${keys.length} fichiers trouvés`);
+      for (const [p, n] of [["snd/", "Sons"], ["vid/", "Vidéos"], ["img/", "Images"], ["3d/", "3D (tram, train, planète, éclairage)"]]) { const m = grp(p); add(m ? (m === tot(p) ? KO : WARN) : OK, n, m ? `${m} manquant(s) : ${miss.filter(x => x.startsWith(p)).slice(0, 8).map(esc).join(", ")}${m > 8 ? "…" : ""}` : `${tot(p)} / ${tot(p)}`); }
+    }
+    /* 3D */
+    const on3d = setting("anim3d") !== false; let gl2 = false; try { gl2 = !!document.createElement("canvas").getContext("webgl2"); } catch (e) { console.debug("gacha-manhwa", e); }
+    let three = false; if (gl2) { try { await (await import("./hyper3d.js")).loadThree(); three = true; } catch (e) { console.debug("gacha-manhwa", e); } }
+    add(!on3d ? WARN : gl2 && three ? OK : KO, "Animation 3D", !on3d ? "désactivée dans les réglages (version 2D)" : !gl2 ? "WebGL 2 indisponible : la version 2D sera jouée (accélération matérielle du navigateur ?)" : three ? "WebGL 2 et three.js prêts" : "three.js n'a pas pu se charger");
+    if (on3d && gl2 && three) { const tOn = setting("tram3d") !== false; let ok = false, t0 = performance.now(); if (tOn) { try { ok = !!(await (await import("./hyper3d.js")).loadTram()); } catch (e) { console.debug("gacha-manhwa", e); } }
+      add(!tOn ? WARN : ok ? OK : WARN, "Tram 3D", !tOn ? "désactivé dans les réglages (train dessiné)" : ok ? `chargé (${Math.round(performance.now() - t0)} ms)` : "introuvable dans le pack (3d/tram.glb) : le train de repli est utilisé"); }
   }
-  /* 3D */
-  const on3d = setting("anim3d") !== false; let gl2 = false; try { gl2 = !!document.createElement("canvas").getContext("webgl2"); } catch (e) { console.debug("gacha-manhwa", e); }
-  let three = false; if (gl2) { try { await (await import("./hyper3d.js")).loadThree(); three = true; } catch (e) { console.debug("gacha-manhwa", e); } }
-  add(!on3d ? WARN : gl2 && three ? OK : KO, "Animation 3D", !on3d ? "désactivée dans les réglages (version 2D)" : !gl2 ? "WebGL 2 indisponible : la version 2D sera jouée (accélération matérielle du navigateur ?)" : three ? "WebGL 2 et three.js prêts" : "three.js n'a pas pu se charger");
-  if (on3d && gl2 && three) { const tOn = setting("tram3d") !== false; let ok = false, t0 = performance.now(); if (tOn) { try { ok = !!(await (await import("./hyper3d.js")).loadTram()); } catch (e) { console.debug("gacha-manhwa", e); } }
-    add(!tOn ? WARN : ok ? OK : WARN, "Tram 3D", !tOn ? "désactivé dans les réglages (train dessiné)" : ok ? `chargé (${Math.round(performance.now() - t0)} ms)` : "introuvable dans le pack (3d/tram.glb) : le train de repli est utilisé"); }
   /* son */
-  const c = ac(); const buf = c ? await load("flip") : null; const m = game.settings.get(MOD, "muted");
-  add(!c ? KO : !buf ? WARN : m ? WARN : OK, "Son", !c ? "Web Audio indisponible" : !buf ? "impossible de décoder un son du pack" : `${m ? "coupé (bouton son) · " : ""}musique ${setting("musicVol")} % · effets ${setting("sfxVol")} % · état ${c.state}`);
+  const c = ac(); const buf = c ? await load("express") : null; const m = game.settings.get(MOD, "muted");
+  add(!c ? KO : !buf ? WARN : m ? WARN : OK, "Son", !c ? "Web Audio indisponible" : !buf ? "impossible de décoder le son du Méridien" : `${m ? "coupé (bouton son) · " : ""}musique ${setting("musicVol")} % · effets ${setting("sfxVol")} % · état ${c.state}`);
   const lat = Math.round(outLatency() * 1000); add(lat > 150 ? WARN : OK, "Latence audio", `${lat} ms${lat > 150 ? " (casque Bluetooth ? compensée automatiquement)" : ""}`);
   /* écran */
   const ui = (() => { try { return game.settings.get("core", "uiConfig")?.uiScale; } catch (e) { return null; } })();

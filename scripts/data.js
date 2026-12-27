@@ -1,3 +1,4 @@
+import { motifOf } from "./motifs.js";
 /* Gacha Manhwa — constantes, valeurs par défaut, accès aux données (réglages du monde, Catalogue, fiche). */
 export const MOD = "gacha-manhwa";
 export const CAT = "last-horizon-catalogue";
@@ -46,12 +47,25 @@ export const absUrl = p => { p = String(p || ""); if (!p || /^(https?:|data:|blo
 export const esc = s => foundry.utils.escapeHTML(String(s ?? ""));
 export const setting = k => game.settings.get(MOD, k);
 export const uid = () => foundry.utils.randomID(12);
+// Les médias du Méridien ne dépendent ni du dossier classique ni de sa redirection Forge.
+export const SFX = Object.freeze({
+  express: "express", reveal: "reveal", rare: "rare", mythic: "mythic", complete: "complete",
+  click: "click", switch: "switch", shimmer: "shimmer", coin: "coin", stamp: "stamp",
+  pay: "coin", lobbyJoin: "coin", lobbyLeave: "switch", countTick: "click", countGo: "shimmer",
+  dupBasic: "coin", dupRare: "complete", flip: "switch", cardWhoosh: "shimmer"
+});
+export function localAsset(k) {
+  if (k === "meridien") return `modules/${MOD}/assets/meridien.ogg`;
+  if (Object.hasOwn(SFX, k)) return `modules/${MOD}/assets/sfx/${SFX[k]}.ogg`;
+  if (k === "i_ticketStd" || k === "i_ticketLim") return `modules/${MOD}/assets/ticket-${k === "i_ticketLim" ? "premium" : "standard"}.webp`;
+  return "";
+}
 export const img = k => asset("i_" + k);
 /* adresse réelle du pack : sur la Forge, les fichiers passent par une redirection (~1 s par requête) ; on la résout une fois */
 export const ASSET_VER = "121";
 let PREFIX = "", RESOLVING = null;
 const assetBase = () => String(setting("assetPath") || "").replace(/\/+$/, "");
-export const asset = k => { const base = assetBase(); if (!base || !ASSETS[k]) return ""; const u = PREFIX + `${base}/${ASSETS[k]}`; return k.startsWith("i_") ? `${u}?v=${ASSET_VER}` : u; };
+export const asset = k => { const local = localAsset(k); if (local) return local; const base = assetBase(); if (!base || !ASSETS[k]) return ""; const u = PREFIX + `${base}/${ASSETS[k]}`; return k.startsWith("i_") ? `${u}?v=${ASSET_VER}` : u; };
 export function resolveAssets(force = false) {
   if (force) {
     PREFIX = ""; RESOLVING = null;
@@ -109,8 +123,8 @@ export const TICKETS = {
 export const DEFAULT_CLIMAX = { S: 3.56, SS: 6.93, SSS: 3.51 };
 export const climaxOf = t => { const v = Number((setting("climax") || {})[t]); return Number.isFinite(v) && v > 0 ? v : DEFAULT_CLIMAX[t]; };
 export const SHOP_GREETING = "Quelque chose, par-delà les étoiles, a dressé ces étals. Faute de mieux, on l'appelle l'entité stellaire : elle ne parle jamais, mais elle se souvient de chaque échange.";
-/** image d'un ticket (chemin relatif du pack, valable pour une fiche d'objet) */
-export const ticketImg = e => { const base = String(setting("assetPath") || "").replace(/\/+$/, ""); return e?.imgKey && base ? `${base}/img/${IMAGES[e.imgKey]}.webp` : "icons/svg/card-joker.svg"; };
+/** Le chemin relatif reste portable entre les mondes, y compris pour un ticket nouvellement créé. */
+export const ticketImg = e => localAsset("i_" + e?.imgKey) || "icons/svg/card-joker.svg";
 /* 1.25 : cosmétiques de Manhwa Sheet (même liste que le Catalogue) : carte du joueur et téléphone. Identifiant « cs:card:sticker:beach-crab », « cs:phone:wall:rift »…
  * (les anciennes offres « ph:frame:gold » restent valables : téléphone). */
 export const cosmetics = () => globalThis.MANHWA?.cosmetics?.list?.() || [];
@@ -129,7 +143,7 @@ export function catTypes() { const db = catDB(); return (db?.types || []).map(t 
 /* icônes haute définition (essai 1.16.2) : versions agrandies (×2, ×3, ×4) des icônes du Catalogue rangées dans
  * catalogue-icones/armure2-hd-x<N>/ avec une liste list.json ; réglage du monde « hdIcons » (0 = icônes d'origine). */
 const HD = { n: 0, set: new Set(), base: "" };
-export async function loadHdIcons() { HD.set = new Set(); HD.n = Number(game.settings.get(MOD, "hdIcons")) || 0; if (!HD.n) return;
+export async function loadHdIcons() { HD.set = new Set(); HD.n = setting("catalogueArt") ? Number(setting("hdIcons")) || 0 : 0; if (!HD.n) return;
   const base = `catalogue-icones/armure2-hd-x${HD.n}`; try { const r = await fetch(absUrl(`${base}/list.json`), { cache: "no-store" }); if (r.ok) { HD.set = new Set(await r.json()); HD.base = base; } } catch (e) { console.debug("gacha-manhwa", e); } }
 const hdOf = p => { if (!HD.n || !HD.set.size || !p) return p; const m = String(p).match(/catalogue-icones\/armure2\/([^/?#]+)\.webp/); return m && HD.set.has(m[1]) ? `${HD.base}/${m[1]}.webp` : p; };
 /* 1.21 — icônes 2D et fonds de carte du Catalogue (mêmes visuels partout dans la suite) */
@@ -138,11 +152,25 @@ export async function loadVis() { try { VIS = (await catApi()?.visual?.()) || nu
 export const catBgOf = e => { try { return VIS && e && !e.virtual && !e.cosm ? VIS.catBg(e) : null; } catch (err) { return null; } };
 let visuals;
 export function ensureVisuals() {
+  if (!setting("catalogueArt")) return Promise.resolve();
   return visuals ||= Promise.all([loadVis(), loadHdIcons()]);
 }
 export function itemPic(e) {
-  if (e?.cosm) return absUrl(e.img || e.cimg || e.cosm.img);
-  if (!e || e.virtual) return ""; try { const v = VIS?.picOrIcon?.(e)?.pic; if (v) return absUrl(hdOf(v)); } catch (err) { console.debug("gacha-manhwa", err); } try { if (e.img) return absUrl(hdOf(e.img)); const p = catApi()?.picOf?.(e.id); return p ? absUrl(hdOf(p)) : ""; } catch (err) { return ""; } }
+  if (!e) return "";
+  if (e.virtual && !e.cosm) return absUrl(ticketImg(e));
+  // Les créations du MJ et les aperçus des cosmétiques gardent leur apparence.
+  const custom = e.img || e.cimg || e.cosm?.img;
+  if (custom) return absUrl(custom);
+  if (e.cosm && (e.ccss || e.cicon)) return "";
+  if (e.synthetic || !setting("catalogueArt")) {
+    const { sheet, index } = motifOf(e);
+    return absUrl(`modules/${MOD}/assets/lots/${sheet}-${index}.webp`);
+  }
+  try {
+    const src = VIS?.picOrIcon?.(e)?.pic || catApi()?.picOf?.(e.id);
+    return src ? absUrl(hdOf(src)) : "";
+  } catch { return ""; }
+}
 /** garantie (pitié) d'une bannière : rang minimum garanti (par défaut le premier des trois rangs les plus hauts, soit S) */
 export function pityIdx(b) { const L = rankList(); const i = b?.pity?.rank ? L.indexOf(b.pity.rank) : -1; return i >= 0 ? i : Math.max(0, L.length - 3); }
 export const pityRank = b => rankList()[pityIdx(b)];

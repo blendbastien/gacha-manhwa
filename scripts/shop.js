@@ -1,11 +1,11 @@
 /* Boutique stellaire. Les offres restent dans le réglage shop et les compteurs sur la fiche. */
 import {
-  MOD, CAT, esc, absUrl, img, shopCfg, catApi, catDB, catTypes, itemById, itemResolver, itemPic, ensureVisuals, TICKETS, rankColor, rarColor, catBgOf,
+  MOD, CAT, esc, absUrl, img, setting, shopCfg, catApi, catDB, catTypes, itemById, itemResolver, itemPic, ensureVisuals, TICKETS, rankColor, rarColor, catBgOf,
   walletOf, goldOf, fragName, fmt, fmtS, myCharacters, catIconPath, uid,
   boughtOf, resetOf, resetIn, cosmetics, cosGid, SHOP_GREETING
 } from "./data.js";
 import { gmDo } from "./engine.js";
-import { playOnce } from "./audio.js";
+import { bindSounds, playOnce } from "./audio.js";
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const PAGE_SIZE = 24;
@@ -41,6 +41,41 @@ const sectionArt = s => {
 };
 const owns = (a, e) => a && e.cosm && globalThis.MANHWA?.cosmetics?.owns?.(a, e.gid ?? e.cosm);
 
+// Une seule carte du ciel statique par fenêtre. Pas de canvas ni de boucle de rendu.
+const SKY = `<svg class="gms-sky" viewBox="0 0 1200 700" preserveAspectRatio="xMinYMax slice" aria-hidden="true">
+  <defs>
+    <radialGradient id="gms-planet" cx=".62" cy=".03" r=".72">
+      <stop stop-color="#b1edff"/><stop offset=".18" stop-color="#5a90dc"/><stop offset=".58" stop-color="#283d75"/><stop offset="1" stop-color="#091328"/>
+    </radialGradient>
+    <pattern id="gms-stars" width="360" height="261" patternUnits="userSpaceOnUse">
+      <path d="M37 9h1M90 148h1M52 167h1M226 112h1M326 69h1M291 199h1M138 240h1M344 231h1M160 35h1M6 203h1M233 206h1M207 58h1M180 169h1M295 34h1M19 54h1M119 85h1M12 108h1M34 238h1M128 150h1M290 130h1M212 6h1M91 195h1" stroke="#bfd3ff" stroke-width="1.2"/>
+      <circle cx="67" cy="68" r="1.4" fill="white"/><circle cx="223" cy="172" r="1.2" fill="#bedaee"/>
+      <path d="M319 84l1 5 5 1-5 1-1 5-1-5-5-1 5-1Z" fill="#fff3cd"/>
+    </pattern>
+  </defs>
+  <path fill="url(#gms-stars)" d="M0 0h1200v700H0z"/>
+  <g stroke="#92b9e8" fill="none" stroke-opacity=".44">
+    <path d="m-20 447 80-84 68 19 47-49 64 18m-111 31 16 79-32 58m756-380 120-57 71 33 44-48 109 88"/>
+    <path d="m75 527 174-98M42 533l92-52m655-358L988 6m-20 129L1129 41" stroke-width="1.5"/>
+    <g fill="#e1eeff" stroke-width="4">
+      <circle cx="60" cy="363" r="2"/><circle cx="128" cy="382" r="2.4"/><circle cx="175" cy="333" r="2"/><circle cx="144" cy="461" r="2"/>
+      <circle cx="988" cy="82" r="2"/><circle cx="1059" cy="115" r="2"/><circle cx="1103" cy="67" r="2"/>
+    </g>
+    <g transform="translate(24 732) rotate(-23)">
+      <circle r="160" fill="url(#gms-planet)" stroke="#d7efff" stroke-width="4"/>
+      <path d="M-145-26a263 32 0 1 0 290 0" stroke-width="9"/>
+      <path d="M-150-31a304 35 0 1 0 300 0M-157-16a244 28 0 1 0 314 0"/>
+    </g>
+  </g></svg>`;
+const ORBIT = `<svg class="gms-orbit" viewBox="-200 -200 400 400" aria-hidden="true" fill="none" stroke="currentColor">
+  <circle r="156"/><circle r="150" stroke-dasharray="1 9" stroke-width="4"/>
+  <circle r="121" opacity=".65"/><path d="M0-166 166 0 0 166-166 0Z" opacity=".45"/>
+  <ellipse rx="197" ry="62" transform="rotate(-20)"/>
+  <path d="M0-174 5-156 0-138-5-156ZM0 174 5 156 0 138-5 156Z" fill="currentColor"/>
+  <circle cx="119" cy="-101" r="5"/><circle cx="-128" cy="90" r="4" fill="currentColor"/>
+  <path d="m-150-72 3 12 12 3-12 3-3 12-3-12-12-3 12-3Zm306 54 3 15 15 3-15 3-3 15-3-15-15-3 15-3Z" fill="#fff"/>
+</svg>`;
+
 // Le billet reste identifiable sans pack de médias, y compris si un fichier manque sur Forge.
 function pass(premium) {
   return `<svg aria-hidden="true" class="gms-pass${premium ? " premium" : ""}" viewBox="0 0 174 106">
@@ -55,19 +90,22 @@ function pass(premium) {
     </g></svg>`;
 }
 
-function artwork(e) {
+function artwork(e, large = false, status = "") {
   const bg = catBgOf(e);
-  const ticket = e.virtual && !e.cosm;
-  const src = e.cosm ? itemPic(e) : ticket && !document.body.classList.contains("gm-img") ? "" : catIconPath(e);
+  const ticket = Object.hasOwn(TICKETS, e.id);
+  const src = ticket || e.cosm ? itemPic(e) : catIconPath(e);
   const fallback = ticket ? pass(e.id === "gm-orbis-p")
     : e.ccss ? `<span class="gms-swatch" style="background:${esc(e.ccss)}"></span>`
     : icon(e.cosm && (e.cicon || e.icon) || "fa-cube");
   const svg = src && src.includes(`modules/${CAT}/icons/`) ? "gms-mask" : "";
-  return `<span class="gms-art">
+  const art = src || (ticket ? absUrl(`modules/${MOD}/assets/ticket-${e.id === "gm-orbis-p" ? "premium" : "standard"}.webp`) : "");
+  return `<span class="gms-art${ticket ? " gms-ticket" : ""}${e.id === "gm-orbis-p" ? " gms-premium" : ""}" style="--rar:${esc(e.rar ? rarColor(e.rar) : rankColor(e.rang))}">
     <span class="gms-bg ${esc(bg?.cls)}" style="${esc(bg?.style)}"></span>
-    <span class="gms-object" style="color:${esc(e.ccol || "var(--rank)")}">${src ? image(src, svg) : ""}${fallback}</span>
+    ${large ? ORBIT : ""}
+    <span class="gms-object" style="color:${esc(e.ccol || "var(--rank)")}">${art ? image(art, svg) : ""}${fallback}</span>
     ${e.rang ? `<b class="gms-rank" title="Rang ${esc(e.rang)}">${esc(e.rang)}</b>` : ""}
-    ${e.rar ? `<span class="gms-rarity" style="--rar:${esc(rarColor(e.rar))}">${esc(e.rar)}</span>` : ""}
+    ${e.rar ? `<span class="gms-rarity">${esc(e.rar)}</span>` : ""}
+    ${status ? `<span class="gms-status">${status}</span>` : ""}
   </span>`;
 }
 function handleImageFailure(ev) {
@@ -80,8 +118,10 @@ function stock(o, actor, detailed = false) {
   const left = Math.max(0, o.limit - boughtOf(actor, o));
   const reset = resetOf(o);
   const label = reset === "month" ? "mois" : reset === "week" ? "semaine" : "";
-  return `<span class="gms-stock" title="${label ? "Renouvellement dans " + resetIn(reset) : "Limite définitive par personnage"}">
-    ${detailed ? "Restant · " : ""}${left} / ${fmt(o.limit)}${label ? " · " + (detailed ? "renouvellement dans " + resetIn(reset) : label) : ""}</span>`;
+  const tip = label ? "Renouvellement dans " + resetIn(reset) : "Limite définitive par personnage";
+  return `<span class="gms-stock" title="${tip}">
+    ${detailed ? "Restant " : ""}<b>${fmt(left)} / ${fmt(o.limit)}</b>
+    ${detailed ? `<span>${icon(label ? "fa-clock" : "fa-lock")}${tip}</span>` : label ? " · " + label : ""}</span>`;
 }
 
 function card({ o, e }, { sec, actor, balance, edit }, large) {
@@ -93,14 +133,15 @@ function card({ o, e }, { sec, actor, balance, edit }, large) {
   const status = unavailable || (short ? "Solde insuffisant" : "");
   return `<button type="button" class="gms-card${unavailable ? " gms-out" : ""}" style="--rank:${esc(rankColor(e.rang))}"
       data-shop="${edit ? "offer" : "buy"}" data-key="${esc(o.key)}" title="${esc(e.n)} · ${amountText(o.price)} ${esc(money(c))}">
-    ${artwork(e)}
+    ${artwork(e, large, large ? status : "")}
     <span class="gms-text"><b>${esc(e.n)}</b>
       ${large && e.desc ? `<span class="gms-desc">${esc(e.desc)}</span>` : ""}
-      <span class="gms-info">${stock(o, actor) || `<span>${esc(e.cat || e.sub || "")}</span>`}
-        ${status ? `<span class="gms-status">${status}</span>` : ""}</span>
+      <span class="gms-info">${stock(o, actor, large) || `<span>${esc(e.cat || e.sub || "")}</span>`}
+        ${status && !large ? `<span class="gms-status">${status}</span>` : ""}</span>
       <span class="gms-price${short ? " gms-short" : ""}">${amount(c, o.price)}
-        ${large ? `<span class="gms-currency">${esc(money(c))}</span><span class="gms-cta">${edit ? "Modifier" : status ? "Détails" : "Acheter"}</span>` : ""}
-        ${edit ? icon("fa-pen") : unavailable ? icon("fa-lock") : icon("fa-chevron-right")}</span>
+        ${large ? `<span class="gms-currency">${esc(money(c))}</span>
+          <span class="gms-cta">${icon(edit ? "fa-pen" : unavailable ? "fa-lock" : status ? "fa-circle-info" : "fa-bag-shopping")}${edit ? "Modifier" : status ? "Détails" : "Acheter"}</span>`
+          : icon(edit ? "fa-pen" : unavailable ? "fa-lock" : "fa-chevron-right")}</span>
     </span>
   </button>`;
 }
@@ -169,9 +210,9 @@ export class ShopApp extends ApplicationV2 {
     labels.set("phone", "Téléphone");
     labels.set("cosm", "Cosmétiques");
     const filters = entries.length > 2 || types.size > 1 || this.query || this.ftype;
-    return `<div class="gms">
+    return `<div class="gms">${SKY}
       <header class="gms-top">
-        <strong title="${esc(SHOP_GREETING)}">${icon("fa-star")}Boutique stellaire</strong>
+        <strong title="${esc(SHOP_GREETING)}"><span class="gms-seal">${icon("fa-store")}</span>Boutique stellaire</strong>
         ${chars.length > 1 ? `<select data-field="actor" aria-label="Personnage">${chars.map(c => option(c.id, c.name, this.actorId)).join("")}</select>`
           : `<span class="gms-character">${esc(actor?.name || "Aucun personnage")}</span>`}
         <div class="gms-wallet">${["gold", "stellar", "astral"].map(c => amount(c, balance[c])).join("")}</div>
@@ -207,13 +248,16 @@ export class ShopApp extends ApplicationV2 {
   }
 
   _replaceHTML(html, content) {
+    bindSounds(this.element);
     const old = content.querySelector(".gms-scroll")?.scrollTop || 0;
     const top = content.querySelector(".gms-nav")?.scrollTop || 0;
     content.innerHTML = html;
     const root = this.root = content.querySelector(".gms");
     this.showPage();
-    if (!this.visuals) {
-      this.visuals = ensureVisuals().then(() => {
+    if (!this.visualsReady) {
+      this.visualsReady = true;
+      // Les illustrations locales sont déjà résolues. Aucun second rendu dans ce mode.
+      if (setting("catalogueArt")) ensureVisuals().then(() => {
         if (!this.root?.isConnected) return;
         const scroll = this.root.querySelector(".gms-scroll");
         const y = scroll.scrollTop;
@@ -395,6 +439,7 @@ for (const hook of ["updateSetting", "createSetting"]) Hooks.on(hook, s => {
   const app = foundry.applications.instances.get("gm-shop");
   if (!app?.rendered) return;
   if (s.key === MOD + ".shop") app.revision++;
+  else if (s.key === MOD + ".catalogueArt") app.visualsReady = false;
   else if (![".delta", ".picPath", ".season"].some(k => s.key === CAT + k) && !["fragNames", "goldKey", "assetPath", "hdIcons"].some(k => s.key === MOD + "." + k)) return;
   app.cache = null;
   app.invalidate();
@@ -417,10 +462,15 @@ async function buy(sec, o, actor) {
     : maxQty < 1 ? "Solde insuffisant." : "";
   const quantity = e.cosm
     ? `<span>${String(e.gid ?? e.cosm).startsWith("phone:") ? "Téléphone" : "Carte du joueur"}</span>`
-    : `<label>Quantité<input type="number" name="qty" value="1" min="1" max="${maxQty}" required></label>`;
+    : `<div class="gms-counter" role="group" aria-label="Quantité">
+        <button type="button" data-qty="-1" aria-label="Retirer une unité">${icon("fa-minus")}</button>
+        <input aria-label="Quantité" type="number" name="qty" value="1" min="1" max="${maxQty}" required>
+        <button type="button" data-qty="1" aria-label="Ajouter une unité">${icon("fa-plus")}</button>
+        <button type="button" data-qty="max" title="Quantité maximale">Max</button>
+      </div>`;
   const result = await DialogV2.wait({
-    window: { title: "Boutique stellaire" }, classes: DIALOG, position: { width: 540 }, rejectClose: false,
-    content: `<div class="gms-purchase" style="--rank:${esc(rankColor(e.rang))}">${artwork(e)}
+    window: { title: "Boutique stellaire" }, classes: DIALOG, position: { width: 568 }, rejectClose: false,
+    content: `<div class="gms-purchase" style="--rank:${esc(rankColor(e.rang))}">${artwork(e, true)}
       <div><strong>${esc(e.n)}</strong><p>${esc(e.desc)}</p>${stock(o, actor, true)}</div>
       <div class="gms-unit"><span>${esc(actor.name)}</span><b>${amountText(unit)} ${esc(money(cur))} / unité</b></div>
       ${reason ? `<p class="gms-blocked">${reason} Solde actuel · ${amountText(have)} ${esc(money(cur))}</p>` :
@@ -431,15 +481,23 @@ async function buy(sec, o, actor) {
       root.addEventListener("error", handleImageFailure, true);
       if (reason) return;
       const input = root.querySelector('[name="qty"]');
+      const controls = root.querySelectorAll("[data-qty]");
       const update = () => {
         const qty = input ? input.valueAsNumber : 1;
         const valid = Number.isSafeInteger(qty) && qty >= 1 && qty <= maxQty;
         const total = unit * qty;
+        for (const btn of controls) btn.disabled = valid && (btn.dataset.qty === "-1" ? qty === 1 : qty === maxQty);
         root.querySelector("[data-total]").textContent = valid ? `Total · ${amountText(total)} ${money(cur)}` : `Entre 1 et ${maxQty}`;
         root.querySelector("[data-after]").textContent = valid ? `Solde après achat · ${amountText(have - total)}` : "";
         const submit = root.querySelector('[data-action="ok"]');
         if (submit) submit.disabled = !valid;
       };
+      for (const btn of controls) btn.addEventListener("click", () => {
+        const step = btn.dataset.qty;
+        const next = step === "max" ? maxQty : Math.round(input.valueAsNumber || 0) + Number(step);
+        input.value = Math.max(1, Math.min(next, maxQty));
+        update();
+      });
       input?.addEventListener("input", update);
       update();
     },
@@ -508,7 +566,7 @@ function confirmRemoval(label) {
 async function editOffer(sec, o, name) {
   const reset = resetOf({ ...o, limit: o.limit || 1 });
   return DialogV2.wait({
-    window: { title: "Modifier une offre" }, classes: DIALOG, position: { width: 480 }, rejectClose: false,
+    window: { title: "Modifier une offre" }, classes: DIALOG, position: { width: 520 }, rejectClose: false,
     content: `<strong>${esc(name)}</strong><div class="gms-form">
       <label>Prix unitaire<input type="number" name="price" value="${esc(o.price)}" min="0" step="any" required></label>
       <label>Monnaie<select name="currency">${option("", "Section · " + money(currency(sec)), o.currency || "")}${moneyOptions(o.currency)}</select></label>
