@@ -1,0 +1,65 @@
+name: Publication Gacha Manhwa 2.4.0
+on:
+  push:
+    branches: ['codex/publication-v2.4.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'blendbastien/gacha-manhwa' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'b401c9f1c7b3e8921d8e7f69fe2dcf7cf69a35db'
+          persist-credentials: false
+      - name: Tester les tirages et contrôler les 345 fichiers installables
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "b401c9f1c7b3e8921d8e7f69fe2dcf7cf69a35db"
+          test "$(git rev-parse HEAD^{tree})" = "f41f96cea96aafca59263ff6f0a7c992ffb982e5"
+          test "$(jq -r .version module.json)" = "2.4.0"
+          test "$(jq -r .id module.json)" = "gacha-manhwa"
+          echo 'ceafc4588c8e36ec4bcc9d3e445e89fc7e2b4d714e1d2dd8a942f1ed49494d25  module.json' | sha256sum --check
+          printf '%s\n' '{"type":"module"}' > package.json
+          node --test tests/*.mjs
+          git archive --format=zip --prefix=gacha-manhwa/ -o gacha-manhwa.zip HEAD module.json scripts styles assets vendor README.md DOCUMENTATION.md
+          unzip -tq gacha-manhwa.zip
+          unzip -q gacha-manhwa.zip -d "$RUNNER_TEMP/paquet"
+          mod="$RUNNER_TEMP/paquet/gacha-manhwa"
+          test "$(find "$mod" -type f | wc -l)" -eq 345
+          cmp module.json "$mod/module.json"
+          digest="$(cd "$mod" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          test "$digest" = "25e362e461f5bb19681cd902d3b0c59f68b0184268d363cf02fd69806a01f5a1"
+          sha256sum module.json gacha-manhwa.zip
+      - name: Publier Appel des Étoiles pour Foundry VTT 13 et The Forge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/blendbastien/gacha-manhwa/git/ref/heads/main --jq .object.sha)" = "b401c9f1c7b3e8921d8e7f69fe2dcf7cf69a35db"
+          test "$(gh api repos/blendbastien/gacha-manhwa/releases/latest --jq .tag_name)" = "v2.3.0"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## La livrée astrale du Méridien
+
+          La proue et les wagons arborent une laque bleu nuit, des ailes dorées et des constellations peintes sur la coque. La rose des vents se sépare avec les battants de la porte.
+
+          - Des traînées cyan et violettes suivent la rame et se dissipent au freinage.
+          - Les étoiles et la vapeur des essieux prennent la couleur du lot le plus rare à quai.
+          - Un ralentissement isolé au démarrage laisse la 3D active. Si le rendu ralentit durablement, la version dessinée reprend le trajet avec la nouvelle livrée.
+
+          Sous **Édition → Voyage**, lancez **Essai gratuit** pour voir l’animation sans consommer de ticket. Les tirages, inventaires et réglages existants sont conservés.
+
+          [Manifeste Forge 2.4.0](https://github.com/blendbastien/gacha-manhwa/releases/download/v2.4.0/module.json) · [Guide](https://github.com/blendbastien/gacha-manhwa/blob/v2.4.0/DOCUMENTATION.md)
+
+          64 tests automatisés réussis avec le Catalogue 5.2.0. Contrôles sous Chromium avec services Foundry simulés, y compris lors de la perte du contexte WebGL. Le fonctionnement dans un monde Forge réel reste à confirmer.
+          NOTES
+          gh release create v2.4.0 module.json gacha-manhwa.zip --target b401c9f1c7b3e8921d8e7f69fe2dcf7cf69a35db --title "Gacha Manhwa 2.4.0 · La livrée astrale du Méridien" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view v2.4.0 --json tagName,isDraft,assets,url
+          gh release download v2.4.0 --dir "$RUNNER_TEMP/controle"
+          cmp module.json "$RUNNER_TEMP/controle/module.json"
+          cmp gacha-manhwa.zip "$RUNNER_TEMP/controle/gacha-manhwa.zip"
+
