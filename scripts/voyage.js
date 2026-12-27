@@ -63,13 +63,13 @@ function panorama(g,w,h,t,sky,soft) {
 // diffraction est attachée à la position de la lentille sur la locomotive.
 function lamps(g,w,h,t,train) {
   if (!train?.project || t > 6.14 || t < 1.45 || (t>2.54 && t<3.86) || (t>4.28 && t<5.7)) return;
-  const intensity = t<2.85 ? ease(t,1.46,1.83)*(1-ease(t,2.38,2.53)) :
+  const intensity = t<2.85 ? ease(t,1.46,1.83)*(1-ease(t,2.407,2.518)) :
     t<4.28 ? ease(t,3.83,4.21) : .93*(1-ease(t,5.89,6.12));
   if(!intensity)return;
   g.save();
   g.globalCompositeOperation="lighter";
   for (const sign of [-1,1]) {
-    const p=train.project(-.21,2.04,sign*1.39);
+    const p=train.project(-.204,2.035,sign*1.423);
     if(p.z>1 || p.z<0 || Math.abs(p.x)>1.24 || (sign<0 && train.camera.position.x<6))continue;
     const x=w*(1+p.x)*.5, y=h*(1-p.y)*.5;
     const d=h*(.12+.31*intensity);
@@ -333,7 +333,8 @@ export class Voyage {
       if (time-last >= 15 || !last) {
         if (this.gpu && t>1.55 && time-last>74) slow++;
         else slow = Math.max(0,slow-1);
-        if (slow>=3 || (this.gpu && last-start>1450 && time-last>250)) this.switchToDrawing = true;
+        // Un pic isolé à la compilation des shaders ne condamne pas tout le trajet.
+        if (this.gpu && (slow>=3 || (slow>=2 && time-last>250))) this.switchToDrawing = true;
         last = time;
         try { this.draw(t); }
         catch (e) { console.warn("Méridien",e); return finish(); }

@@ -2,6 +2,9 @@
  * La caméra se déplace dans les trois axes, avec quatre objectifs différents. */
 import * as T from "../vendor/three-bundle.js";
 import { buildTrain } from "./locomotive.js";
+import { buildMist } from "./mist.js";
+import { buildAurora } from "./aurora.js";
+import { buildEmbers } from "./embers.js";
 import { ramp, ease, kinematics, doorState } from "./journey.js";
 
 const mix = (a,b,k) => a+(b-a)*k;
@@ -195,6 +198,10 @@ export class Railway {
       this.scene.environment = env;
       this.train = buildTrain(T,{ skin: opts.route?.skin, env });
       this.scene.add(this.train.root);
+      this.mist = buildMist(T);
+      this.aurora = buildAurora(T);
+      this.embers = buildEmbers(T);
+      this.scene.add(this.mist.root, this.aurora.root, this.embers.root);
       this.sun = new T.DirectionalLight(0xffdeba, 1.68);
       this.sun.position.set(8,6,2.9);
       const rim = new T.DirectionalLight(0x90dfff,4.0);
@@ -267,6 +274,9 @@ export class Railway {
     cam.updateProjectionMatrix();
     this.rails(t,distance);
     this.train.update(t,distance,speed);
+    this.mist.update(t,distance,speed,this.tint);
+    this.aurora.update(t,distance,speed,this.tint);
+    this.embers.update(t,distance,speed,this.tint);
     this.sweep.position.set(cam.position.x+9-(distance%21),5,4.2);
     this.sweep.intensity = 87*(speed/74);
     const pulse=.5+.5*Math.cos(distance*.299);
@@ -275,6 +285,12 @@ export class Railway {
   }
 
   destroy() {
+    this.mist?.dispose();
+    this.mist = null;
+    this.aurora?.dispose();
+    this.aurora = null;
+    this.embers?.dispose();
+    this.embers = null;
     this.train?.dispose();
     for (const r of this.owned) r.dispose();
     this.owned.length = 0;

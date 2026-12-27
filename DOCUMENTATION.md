@@ -1,4 +1,4 @@
-# Appel des Étoiles · Guide 2.3.0
+# Appel des Étoiles · Guide 2.4.0
 
 ## Joueurs
 
@@ -85,9 +85,11 @@ Les images personnalisées et les aperçus des cosmétiques restent prioritaires
 
 ## Données et diagnostic
 
-La version 2.3.0 conserve les réglages du monde, les préférences utilisateur, les compteurs, le portefeuille, les offres et les identifiants de bannières existants. Le mode de révélation reste enregistré par poste. Les anciennes préférences 3D restent disponibles dans le voyage classique.
+La version 2.4.0 conserve les réglages du monde, les préférences utilisateur, les compteurs, le portefeuille, les offres et les identifiants de bannières existants. Le mode de révélation reste enregistré par poste. Les anciennes préférences 3D restent disponibles dans le voyage classique.
 
 Les opérations passent par le MJ et le verrou de personnage de la suite Manhwa. Les paiements et les compteurs sont regroupés. Si une opération sur les documents échoue, le module tente de restaurer les modifications précédentes. En cas de coupure, vérifiez l’historique et la fiche avant de relancer. Si une restauration est incomplète, une alerte est envoyée au MJ. Les reçus de déconstruction sont temporaires et limités aux 256 derniers tirages avec objets de la session du MJ. Un changement ou rechargement du MJ peut interrompre cette option. Les objets déjà remis restent sur la fiche.
+
+Pour voir la nouvelle livrée, ouvrez **Édition → Voyage → Essai gratuit**. Les motifs peints épousent la coque en 3D. La fumée, les étoiles et les néons suivent la vitesse du train. Le rendu dessiné conserve les ailes dorées et une vapeur plus discrète. Ces effets sont intégrés au module et ne demandent aucun réglage supplémentaire.
 
 Le voyage du Méridien charge le moteur 3D au lancement et utilise un seul panorama par trajet. Si WebGL 2 manque, se coupe ou ralentit, une rame dessinée reprend le trajet. Le mode mouvements réduits utilise directement le rendu dessiné. Le son et les décors sont inclus. Les anciens médias restent externes. Le dossier indiqué dans les réglages peut contenir `snd/`, `vid/`, `img/` et `3d/`. Lancez **Diagnostic** pour vérifier les médias intégrés et le son. En mode classique, le diagnostic contrôle aussi le pack externe et la 3D. Three.js r160 est fourni sous licence MIT dans `vendor/`.
 

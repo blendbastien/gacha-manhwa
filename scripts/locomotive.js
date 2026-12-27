@@ -1,3 +1,5 @@
+import { paintLivery } from "./livery.js";
+
 /** Le Méridien. Unités en mètres, avant en +X et flanc du quai en +Z.
  * Chaque voiture réutilise les géométries d’un seul prototype. Aucun fichier
  * distant et aucune allocation de géométrie pendant le déplacement.
@@ -151,10 +153,10 @@ export function buildTrain(T, { skin, env } = {}) {
     }
   }
 
-  // Un seul atlas pour les vitres, marquages et plaques techniques.
+  // Atlas unique de 1024 × 2048 pour la livrée, les vitres et les plaques.
   // Les objets de décor sont dessinés une fois, à la création du train.
   const sheet=document.createElement("canvas");
-  sheet.width=sheet.height=1024;
+  sheet.width=1024;sheet.height=2048;
   const g=sheet.getContext("2d");
   const rect=(color,x,y,w,h)=>{g.fillStyle=color;g.fillRect(x,y,w,h);};
   function label(color,text,x,y,size,weight=600) {
@@ -199,6 +201,10 @@ export function buildTrain(T, { skin, env } = {}) {
     rect("#261e2b",16,1,7,213);
     rect("#4a2d21",223,1,12,217);
     rect("#11223d2b",0,0,256,256);
+    // Reflet du ciel à travers les stores et le verre.
+    g.fillStyle=gradient(0,218,"#64ceff2e","#b0eeff1a","#fffae600");
+    g.fill(new Path2D("M16 0H120L5 229H0V32ZM132 0H148L23 231H15Z"));
+    rect("#add8fa57",18,11,214,3);
     if(k===3)rect("#0a234f70",0,0,256,256);
     g.restore();
   }
@@ -217,40 +223,7 @@ export function buildTrain(T, { skin, env } = {}) {
     rect("#66778a",34,204,182,2);
     g.restore();
   }
-  // Portes gravées. Chaque panneau a son propre graphisme orienté.
-  for(let k=0;k<2;k++) {
-    g.save();
-    g.translate(k*256,512);
-    rect(gradient(0,512,"#233248","#111d2c","#2a3c56","#0b172a"),0,0,256,512);
-    const draw=(paths,color,lineWidth=1)=>{
-      g.lineWidth=lineWidth;g.strokeStyle=color;g.beginPath();
-      for(const path of paths) {
-        g.moveTo(...path[0]);
-        for(let i=1;i<path.length;i++)g.lineTo(...path[i]);
-      }
-      g.stroke();
-    };
-    if (k) {g.translate(256,0);g.scale(-1,1);}
-    const seams=[[[12,21],[127,21],[244,144]],[[12,22],[12,481],[62,481],[244,322]],
-      [[30,48],[94,48],[210,160]],[[32,465],[134,373],[236,373]],
-      [[40,100],[93,100],[236,232]],[[25,459],[105,389]],[[12,437],[61,389],[61,304],[109,256],[109,227],[53,178],[13,178]]];
-    draw(seams,"#58687b",5);draw(seams,"#09101e",3);
-    for(let j=0;j<2;j++) {
-      rect("#0a1422",19,207+j*68,35,47);
-      rect("#384b5c",25,212+j*68,23,37);
-      for(let i=0;i<6;i++) rect("#14233a",27,215+j*68+i*6,20,3);
-    }
-    for(let i=0;i<7;i++) {
-      rect("#060f19",21,89+i*53,4,4);
-      rect("#8396a3",22,91+i*53,3,2);
-      rect("#060f19",172+i*9,466,5,11);
-      rect(i<3?gold:"#304159",173+i*9,467,4,9);
-    }
-    if(k) {g.scale(-1,1);g.translate(-256,0);}
-    for(let i=0;i<7;i++) rect("#556372",k?112:102,73+i*3,40-i*3,1);
-    g.restore();
-  }
-  // Grilles de ventilation, carter rayé et panneau d'accès de la première unité.
+  // Grilles de ventilation et plaque d’identification.
   rect("#0b1423",512,512,512,512);
   for(let i=0;i<18;i++) {
     rect(gradient(516+i*14,12,"#4a627b","#222d40","#121826"),520,516+i*14,496,12);
@@ -263,25 +236,52 @@ export function buildTrain(T, { skin, env } = {}) {
   label("#94aab9","M  0 7    /    O R B I S     A S T R A",546,939,23);
   rect("#637889",546,964,423,2);
   for(let i=0;i<16;i++) rect("#a9bdd0",546+i*6,980,i%3+1,9);
+  const glass=skin?.glass || "#061528";
+  paintLivery(g,gold,"#"+hull.getHexString(),glass);
   const texture=store(new T.CanvasTexture(sheet));
   texture.colorSpace=T.SRGBColorSpace;
-  texture.anisotropy=2;
+  texture.anisotropy=4;
   const artwork=store(new T.MeshBasicMaterial({ map:texture,side:T.DoubleSide, vertexColors:true }));
   const print=store(new T.MeshPhongMaterial({ map:texture, vertexColors:true,side:T.DoubleSide, specular:0x404961, shininess:42 }));
   const sheets=[[0,0],[1,0],[2,0],[3,0],[0,1],[1,1],[2,1],[3,1],[0,2,1,2],[1,2,1,2],[2,2,2],[2,3,2]];
   const panels=sheets.map(([u,v,w=1,h=1])=>{
     const plane=new T.PlaneGeometry(1,1);
     const uv=plane.attributes.uv;
-    for(let i=0;i<4;i++)uv.setXY(i,(u+.014+uv.getX(i)*(w-.028))*.25,1-(v+.014+(1-uv.getY(i))*(h-.028))*.25);
+    for(let i=0;i<4;i++)uv.setXY(i,(u+.014+uv.getX(i)*(w-.028))*.25,1-(v+.014+(1-uv.getY(i))*(h-.028))*.125);
     return plane;
   });
   function decal(k,x,y,z,w,h,m=artwork,color=0xffffff) {
     add(panels[k],color,x,y,z,m,"z",0,[z>0?w:-w,h,1]);
   }
 
+  // Les bandes suivent les sections transversales. Le dessin ne glisse
+  // donc pas au changement de focale, y compris au niveau du nez.
+  function enamel(side,sections,top,height,mat=artwork,reverse=false) {
+    const [data]=surface(0xffffff,mat);
+    const length=[0];
+    for(let i=1;i<sections.length;i++){
+      const [x,,,z]=sections[i], [u,,,w]=sections[i-1];
+      length.push(length[i-1]+Math.hypot(x-u,z-w));
+    }
+    for(let i=0;i<sections.length;i++){
+      const [x,b,t,z]=sections[i];
+      const [u,,,w]=sections[Math.max(0,i-1)], [v,,,h]=sections[Math.min(sections.length-1,i+1)];
+      norm.set(w-h,0,(v-u)*side).normalize();
+      const f=length[i]/length.at(-1), id=data.p.length/3;
+      for(const j of [0,1]){
+        data.p.push(x,j?t:b,z*side);
+        data.n.push(norm.x,0,norm.z);
+        const shade=j ? 1 : .55;
+        data.c.push(shade,shade,shade);
+        data.uv.push(.005+.99*(reverse?1-f:f),1-(top+4+(1-j)*(height-8))/2048);
+      }
+      if(i) data.i.push(id-2,id,id+1,id-2,id+1,id-1);
+    }
+  }
+
   // Verrière, brise-lames et étrave en V. Echelle des marches, mains
   // courantes, persiennes et vitres commune à la motrice et aux voitures.
-  const glass=skin?.glass || "#061528";
+
   shell(hull,[[-15.98,1.03,4.06,1.81],[-15.68,.87,4.48,1.986],[-7.42,.87,4.48,1.986],[-6.94,.87,4.42,1.986],[-5.58,.87,4.24,1.95],[-3.73,.87,3.9,1.885],[-2.08,.72,3.19,1.82],[-1.42,.66,2.81,1.62],[-.64,.69,2.46,1.17],[-.17,.77,2.1,.29]]);
   shell(blue,[[-4.53,.39,1.17,1.7],[-2.39,.33,1.17,1.87],[-1.72,.29,1.17,1.79],[-.38,.22,1.16,.85],[-.08,.28,.98,.18]]);
   shell(dark,[[-3.04,.21,.56,1.73],[-1.72,.13,.53,1.77],[-.21,.12,.43,.65],[-.05,.17,.42,.18]],inset);
@@ -299,21 +299,46 @@ export function buildTrain(T, { skin, env } = {}) {
   for (const side of [-1,1]) {
     const z=side*2;
     const path=(c,p,w,d,m)=>rail(c,p.map(([x,y,d])=>[x,y,d*side]),w,d,m);
+    const bow=[
+      [-6.93,1.051,2.77,2.014],[-4.62,.928,2.756,2.048],[-3.73,.847,2.688,2.054],
+      [-3.1,.789,2.623,2.047],[-2.42,.724,2.509,2.02],[-1.98,.692,2.397,1.984],
+      [-1.48,.654,2.252,1.918],[-1.125,.632,2.129,1.824],[-.829,.616,2.028,1.686],
+      [-.59,.608,1.948,1.535],[-.45,.611,1.904,1.378],[-.299,.623,1.853,1.151],
+      [-.18,.645,1.825,.844],[-.105,.677,1.813,.584],[-.026,.71,1.8,.169]
+    ];
+    enamel(side,bow,1024,352);
+    enamel(side,[[-6.906,2.851,4.114,2.006],[-4.726,2.85,4.04,2.003],[-3.405,2.834,3.988,1.975],
+      [-3.18,2.78,3.965,1.95],[-1.316,2.689,2.927,1.726]],1520,240,print);
     // Plastron avant sculpté, feu diurne et projecteurs directionnels.
     path(steel,[[-5.8,2.86,2.024],[-3.67,2.84,2.007],[-1.399,2.639,1.874],[-.673,2.471,1.566],[-.470,2.382,1.397],[-.076,2.114,.353]],.115,.107);
     path(ice,[[-5.32,2.81,2.084],[-3.67,2.77,2.059],[-1.399,2.567,1.91],[-.634,2.39,1.587],[-.391,2.28,1.423],[-.038,2.034,.353]],.036,.057,lit);
-    const head=[[-1.81,2.386,1.939],[-1.37,2.315,1.873],[-.708,2.124,1.656],[-.369,2.023,1.397],[-.124,1.916,.533]];
-    path(rubber,head,.387,.165,inset);
-    for(const dy of [-.068,.068]) {
-      path(ice,head.map(([x,y,z])=>[x+.035,y+dy,z+.073]),.075,.078,lit);
-      path("#fcfdff",head.map(([x,y,z])=>[x+.07,y+dy,z+.106]),.033,.04,lit);
+    // Les lames suivent exactement le retour des phares. Les extrémités
+    // se resserrent sans embout rectangulaire ni coupure entre deux facettes.
+    const head=[[-2.25,2.473,2.092,.05],[-1.81,2.392,2.052,.83],[-1.37,2.315,1.976,1],
+      [-1.04,2.23,1.872,1],[-.708,2.124,1.733,1],[-.44,2.051,1.542,1],[-.266,2,1.308,1],
+      [-.143,1.968,1.03,1],[-.064,1.949,.79,.96],[-.027,1.933,.506,.74],[.001,1.921,.314,.03]];
+    function blade(offset,dy,h,color,m) {
+      let lower, upper;
+      for(const [x,y,z,k] of head) {
+        const X=x+offset*Math.max(0,1+x/1.53), Z=side*(z+offset*Math.min(1,-x));
+        const l=[X,y+(dy-h)*k,Z], u=[X,y+(dy+h)*k,Z];
+        if(lower) facet(color,[lower,l,u,upper],m);
+        lower=l;
+        upper=u;
+      }
     }
-    for(let i=0;i<4;i++) box(blue,-.088-.067*i,1.961+i*.03,side*(.68+.21*i),.071,.322,.042);
-    const skirt=[[-5.4,.899,1.984],[-3.8,.864,2.055],[-1.677,.61,1.939],[-.413,.604,1.373],[-.082,.681,.476]];
-    path(steel,skirt,.196,.137);
-    path(gold,skirt.map(([x,y,z])=>[x,y+.107,z+.036]),.028,.116);
-    path(blue,[[-4.11,1.856,2.04],[-2.415,1.553,2.014],[-1.28,1.29,1.855],[-.45,1.14,1.35],[-.042,1.042,.351]],.233,.134);
-    path(gold,[[-4.11,1.856,2.115],[-2.415,1.553,2.094],[-1.28,1.29,1.941],[-.45,1.14,1.427],[-.042,1.042,.386]],.035,.051);
+    blade(0,0,.175,rubber,inset);
+    for(const dy of [-.068,.068]) {
+      blade(.012,dy,.043,ice,lit);
+      blade(.018,dy,.019,"#fcfdff",lit);
+    }
+    // Le jonc d’or et le déflecteur de lumière longent la même courbe
+    // que le dessin, y compris au retour de l’étrave.
+    const skirt=(dy,dz)=>bow.slice(1).map(([x,y,,z])=>[x+dz*Math.max(0,1+x/1.5),y+dy,z+dz]);
+    path(steel,skirt(-.048,.018),.162,.095);
+    path(gold,skirt(.029,.062),.033,.042);
+    path(blue,skirt(-.191,.005),.132,.077);
+    path(ice,skirt(-.229,.045),.024,.028,lit);
     for(let i=0;i<4;i++) {
       const h=.23+i*.067;
       path(i?steel:dark,[[-1.87,h,1.795],[-.546,h,1.142],[-.066,h,.345]],.035,.07);
@@ -327,12 +352,7 @@ export function buildTrain(T, { skin, env } = {}) {
     }
     path(steel,[[-7.75,4.388,1.77],[-5.689,4.237,1.886],[-4.373,4.091,1.938],[-3.361,4.078,1.794]],.108,.163);
     path(gold,[[-8.23,4.422,1.806],[-5.76,4.301,1.89],[-4.36,4.187,1.922],[-3.4,4.138,1.873]],.026,.041);
-    for(let i=0;i<6;i++) {
-      const x=-3.812+i*.24;
-      line(rubber,x,1.951-.04*i,x+.199,2.426-.034*i,z,.122,.075,inset);
-      line(steel,x+.062,1.951-.04*i,x+.263,2.426-.034*i,z*1.021,.031,.011);
-    }
-    // Chaîne de traction. Segments de blindage indépendants et prises d'air.
+    // Chaîne de traction et prises d'air.
     box(dark,-10.51,.91,z,10.07,.106,.133,inset);
     box(steel,-10.53,1.028,z,10.16,.089,.132);
     box(blue,-10.557,1.116,z,10.18,.081,.163);
@@ -340,11 +360,6 @@ export function buildTrain(T, { skin, env } = {}) {
       const x=-14.62+i*2.38;
       box(blue,x,2.63,z,2.318,2.873,.145);
       box(dark,x,3.018,side*2.08,2.13,1.389,.133,inset);
-      for(let j=0;j<14;j++) {
-        const X=x-.997+j*.145;
-        line(steel,X,2.46,X+.113,3.62,side*2.162,.039,.096);
-      }
-      decal(10,x,3.049,side*2.184,2.127,1.215);
       box(hull,x,3.757,side*2.089,2.255,.115,.194);
       box(steel,x,2.299,side*2.099,2.129,.085,.135);
       box(dark,x,1.589,side*2.086,2.226,.391,.038,inset);
@@ -352,8 +367,9 @@ export function buildTrain(T, { skin, env } = {}) {
       box(gold,x,3.877,side*2.093,2.25,.04,.071);
       box(i===1?gold:ice,x-.61,2.231,side*2.157,.884,.04,.061,lit);
     }
+    enamel(side,[[-15.72,2.412,3.69,2.154],[-8.756,2.412,3.69,2.154]],1760,288);
     decal(6,-7.728,2.322,side*2.166,.374,.426);
-    decal(11,-5.214,1.646,side*2.079,1.918,.629);
+    decal(11,-5.214,1.525,side*2.079,1.697,.546);
     box(blue,-7.76,2.52,z,1.682,2.713,.158);
     box(steel,-7.723,2.672,z*1.043,1.089,2.262,.036);
     box(hull,-7.723,2.672,z*1.052,1.016,2.188,.02);
@@ -377,14 +393,21 @@ export function buildTrain(T, { skin, env } = {}) {
     box(ice,-10.76,4.503,side*1.306,6.835,.034,.023,lit);
     for(let i=0;i<11;i++) box(blue,-15.08+i*.72,4.523,side*1.225,.163,.164,.243);
     // Nervures du carénage.
-    for(let i=0;i<7;i++) line(i===6?gold:blue,-6.861+i*.199,1.89,-6.41+i*.199,2.71,side*2.058,.084,.085);
+    for(let i=0;i<4;i++) line(i===3?gold:blue,-6.861+i*.199,1.89,-6.41+i*.199,2.71,side*2.058,.084,.085);
   }
   rail(blue,[[-4.52,4.263,0],[-3.129,4.125,0],[-1.129,2.847,0],[-.355,2.55,0]],.088,.121);
   rail(gold,[[-4.52,4.313,0],[-3.129,4.178,0],[-1.129,2.897,0],[-.349,2.598,0]],.021,.077);
-  // Écusson fendu dans l'épaisseur de l'étrave.
-  for(const sign of [-1,1]) {
-    facet(gold,[[.016,1.68,0],[.016,1.967,sign*.166],[.016,1.68,sign*.093],[.016,1.18,0]]);
-    facet(ice,[[.018,1.64,0],[.018,1.887,sign*.113],[.018,1.626,sign*.061],[.018,1.346,0]],lit);
+  // L’étoile de la proue reprend la gravure visible sur la porte.
+  for(const s of [-1,1]) for(const q of [-1,1]) {
+    const crest=(x,w,h,d,c,mat)=>{
+      const y=1.625;
+      const tip=[x-.042,y,s*w],heart=[x+.039,y,0],edge=[x,y+q*d,s*d];
+      facet(c,[heart,tip,edge],mat);
+      facet(c,[heart,edge,[x-.02,y+q*h,0]],mat);
+    };
+    crest(.059,.375,.592,.121,gold,paint);
+    crest(.08,.302,.485,.081,ice,lit);
+    crest(.1,.198,.238,.052,"#fffde4",lit);
   }
   // Deux halos orientés vers la caméra avec une fine diffraction horizontale.
   const size=96, bytes=new Uint8Array(size*size*4);
@@ -399,7 +422,7 @@ export function buildTrain(T, { skin, env } = {}) {
   const flare=store(new T.SpriteMaterial({map:flareMap,color:"#59dcff",blending:T.AdditiveBlending,depthWrite:false,transparent:true}));
   for(const side of [-1,1]) {
     const sprite=new T.Sprite(flare);
-    sprite.position.set(-.219,2.035,side*1.393); sprite.scale.set(4.2,1.66,1); root.add(sprite);
+    sprite.position.set(-.204,2.035,side*1.423); sprite.scale.set(4.2,1.66,1); root.add(sprite);
   }
   for(let i=0;i<16;i++) box(i%5===0?gold:steel,-14.2+i*.37,4.568,0,.16,.081,1.33);
   for(let i=0;i<3;i++) {
@@ -446,6 +469,7 @@ export function buildTrain(T, { skin, env } = {}) {
       box(gold,x,3.91,z*1.024,6.88,.052,.09);
       box(steel,x,1.189,z*1.016,6.95,.072,.077);
       box(ice,x,1.341,z*1.027,6.94,.027,.039,lit);
+      enamel(side,[[x-3.34,1.426,2.079,2.099],[x+3.34,1.426,2.079,2.099]],1376,144,artwork,s>0);
       for(let k=0;k<5;k++) {
         const X=s*(2.357+k*1.31);
         box(steel,X,3,z*1.048,1.142,1.262,.04);
@@ -453,8 +477,8 @@ export function buildTrain(T, { skin, env } = {}) {
         decal(key,X,3,z*1.062,1.104,1.216,artwork,k===1?"#c3d6e5":0xffffff);
         box(blue,X,1.771,z*1.031,1.295,.633,.041);
         box(steel,X,2.039,z*1.046,1.221,.023,.022);
-        if(k===0) decal(s<0?4:7,X,1.773,z*1.048,.427,.431);
-        if(k===4) decal(10,X,1.751,z*1.048,1.056,.411);
+        if(k===0) decal(s<0?4:7,X,1.773,z*1.057,.412,.426);
+        if(k===4) decal(10,X,1.751,z*1.057,1.056,.411);
       }
       box(rubber,s*1.372,2.6,z,.407,3.328,.28);
       box(steel,s*1.371,2.6,z*1.073,.278,3.267,.128);
@@ -479,25 +503,16 @@ export function buildTrain(T, { skin, env } = {}) {
     box(dark,x,2.60,2.012,1.18,3.2,.007);
     box(steel,x,2.60,2.016,1.138,3.126,.007);
     box(brass,x,2.60,2.019,1.084,3.061,.007);
-    decal(sign===1?9:8,x,2.60,2.024,1.066,3.03,print);
+    decal(sign===1?9:8,x,2.60,2.024,1.066,3.03,artwork);
     for(const sy of [-1,1]) {
       const y=2.60+sy*1.25;
       line(steel,sign*.096,y,sign*1.102,2.6+sy*.27,2.028,.051,.003);
       line(gold,sign*.096,y,sign*1.102,2.6+sy*.27,2.031,.023,.003);
       line(blue,sign*.096,y+sy*.078,sign*1.102,2.6+sy*.348,2.027,.049,.004);
       line(silver,sign*.089,y+sy*.081,sign*1.105,2.6+sy*.34,2.031,.012,.002);
-      line(brass,sign*.074,y-sy*.35,sign*.971,2.6+sy*.014,2.029,.011,.003);
       box(steel,sign*.849,2.6+sy*.147,2.029,.126,.068,.003);
       box(dark,sign*.849,2.6+sy*.147,2.032,.105,.05,.002);
       box(gold,sign*.849,2.6+sy*.147,2.034,.063,.029,.001);
-        for(let i=0;i<5;i++) {
-          const X=.904-.07*i;
-          box(i===0?gold:steel,sign*X,2.6+sy*1.382,2.033,.036,.091,.005,paint,-sign*sy*.49);
-        }
-        for(let i=0;i<3;i++) {
-          const u=.18+i*.105, dx=sy*(.632-i*.105);
-          box(steel,sign*u,2.6+dx,2.038,.056,.025,.004,paint,-sign*sy*.79);
-        }
     }
     box(steel,sign*.042,2.6,2.032,.088,3.18,.004);
     box(gold,sign*.033,2.6,2.034,.045,3.18,.004);
@@ -595,6 +610,9 @@ export function buildTrain(T, { skin, env } = {}) {
   disc(blue,0,0,.36,.176,.045,paint,"z",12);
   disc(steel,0,0,.39,.118,.043,paint,"z",6);
   disc(brass,.51,0,.342,.109,.264,paint,"z",12);
+  add(new T.RingGeometry(.914,.928,36),gold,0,0,.225,lit);
+  add(new T.RingGeometry(.245,.263,18),ice,0,0,.363,lit);
+  add(new T.CircleGeometry(.069,8),pale,0,0,.417,lit);
   // Les deux couches partagent les mêmes matrices d’instance.
   const drives=finish().children.map(({geometry,material})=>store(new T.InstancedMesh(geometry,material,wheels.length)));
   drives[1].instanceMatrix=drives[0].instanceMatrix;

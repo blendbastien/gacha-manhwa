@@ -1,10 +1,14 @@
 # Gacha Manhwa · Appel des Étoiles
 
-**2.3.0** pour Foundry VTT 13 et Manhwa Sheet à partir de 1.67.0.
+**2.4.0** pour Foundry VTT 13 et Manhwa Sheet à partir de 1.67.0.
 
-[Manifeste de mise à jour](https://github.com/blendbastien/gacha-manhwa/releases/latest/download/module.json) · [Manifeste 2.3.0 pour The Forge](https://github.com/blendbastien/gacha-manhwa/releases/download/v2.3.0/module.json) · [Guide du module](DOCUMENTATION.md)
+[Manifeste de mise à jour](https://github.com/blendbastien/gacha-manhwa/releases/latest/download/module.json) · [Manifeste 2.4.0 pour The Forge](https://github.com/blendbastien/gacha-manhwa/releases/download/v2.4.0/module.json) · [Guide du module](DOCUMENTATION.md)
 
 ![Appel au Créateur](assets/createur.webp)
+
+## La livrée astrale du Méridien
+
+La proue et les wagons portent des ailes dorées sur une laque bleu nuit. Des filets de néon longent la coque et s’étirent avec la vitesse. Au freinage, la vapeur remonte des essieux et prend la couleur du lot le plus rare. La rose des vents se sépare avec les battants de la porte.
 
 ## Première synthèse
 

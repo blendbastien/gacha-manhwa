@@ -200,6 +200,112 @@ function lens(g,w,h,soft,t,high) {
   return {p,face,strip,grad,b,z,near:z+.16-1.42*sa/ca,far:Math.hypot(w,h)*.55};
 }
 
+// Aile peinte en coordonnées locales du panneau. L'étoile et les trois
+// rémiges restent solidaires de la caisse lors des changements de perspective.
+function wing(g) {
+  g.globalAlpha*=.89;
+  const tint=linear(g,0,0,1,0,"#eefbff","#64e4ff","#6879ff","#d5a4ff42");
+  const gilt=linear(g,0,0,.81,.04,"#fff4c4","#b7793e","#ffdb92","#fff4c4");
+  for(let i=0;i<3;i++) {
+    const y=.16*i;
+    g.fillStyle=i===1 ? gilt : tint;
+    g.beginPath();
+    g.moveTo(.04,.04+y*.42);
+    g.bezierCurveTo(.36,.09+y,.61,-.3+y,1-i*.17,-.48+y*1.41);
+    g.quadraticCurveTo(.4,.14+y*1.5,.04,.04+y*.42);
+    g.fill();
+  }
+  g.beginPath();
+  g.moveTo(.02,0);
+  g.bezierCurveTo(.29,-.23,.41,-.49,.77,-.44);
+  g.bezierCurveTo(.48,-.41,.4,-.17,.02,0);
+  g.fillStyle=gilt;g.fill();
+  g.beginPath();
+  g.moveTo(.06,.069);g.quadraticCurveTo(.29,.335,.54,.139);
+  g.quadraticCurveTo(.29,.405,.06,.069);
+  g.fill();
+  glow(g,.04,0,.13,.61,cyan,.51);
+  g.beginPath();
+  g.ellipse(.044,0,.053,.286,0,0,TAU);
+  g.strokeStyle=gilt;g.lineWidth=.006;g.stroke();
+  poly(g,ivory,-.033,0,.027,-.064,.042,-.31,.058,-.064,.171,0,.058,.061,.042,.31,.027,.064);
+  poly(g,"#128ac7",.018,0,.042,-.117,.067,0,.042,.117);
+  poly(g,cyan,.028,0,.042,-.07,.058,0,.042,.07);
+  poly(g,ivory,.26,-.335,.27,-.364,.277,-.478,.284,-.357,.326,-.335,.283,-.319,.277,-.226,.27,-.32);
+}
+function pennant(g,v,x,y,a,X,Y,b,h) {
+  const [u,w,k]=v.p(x,y,a),[r,s,q]=v.p(X,Y,b);
+  if(u< -v.far || r>v.far || u-r<9 || q>k*1.4) return;
+  const [dx,dy]=v.p(x,y-h,a);
+  g.save();
+  g.transform(r-u,s-w,dx-u,dy-w,u,w);
+  wing(g);
+  g.restore();
+}
+
+// Une seule vapeur texturée de 192 × 96, réutilisée sur les quatre plans.
+// Les bouffées se dilatent au lieu de demander un flou sur chaque image.
+function plume() {
+  const c=document.createElement("canvas");
+  c.width=192;c.height=96;
+  const g=c.getContext("2d");
+  // Turbulences sur trois échelles. Une graine fixe évite le scintillement.
+  const table=new Float32Array(4096);
+  let seed=427;
+  for(let i=0;i<table.length;i++) {
+    seed=Math.imul(seed,1664525)+1013904223|0;
+    table[i]=(seed>>>0)/4294967296;
+  }
+  function noise(x,y) {
+    const i=Math.floor(x), j=Math.floor(y), p=i+64*j;
+    x-=i;y-=j;
+    x=x*x*(3-2*x); y=y*y*(3-2*y);
+    return (table[p]*(1-x)+table[p+1]*x)*(1-y)+(table[p+64]*(1-x)+table[p+65]*x)*y;
+  }
+  const image=g.createImageData(192,96), rgba=image.data;
+  for(let y=0;y<96;y++) for(let x=0;x<192;x++) {
+    const u=x/22+3, v=y/16+1, k=(y*192+x)*4;
+    const d=noise(u,v);
+    const n=.53*d+.32*noise(u*2.6+d,v*2.6+d)+.15*noise(u*5.2,v*5.2);
+    const edge=clamp(1-(x/96-1)**2-(y/48-1)**2);
+    rgba[k]=89+147*n;rgba[k+1]=146+110*d;rgba[k+2]=255;
+    rgba[k+3]=255*edge*edge*ease(n,.31,.72);
+  }
+  g.putImageData(image,0,0);
+  return c;
+}
+
+const trails=[[.76,"#5c8cff"],[1.08,"#79feff"],[4.14,"#c1a6ff"]];
+function wake(g,v,t,fog) {
+  const start=Math.max(1.7,v.z-.35), distance=kinematics(t).distance;
+  g.save();
+  // Le sillage suit le point de fuite du convoi.
+  for(let i=0;i<trails.length;i++) {
+    const [y,tint]=trails[i], x=2.49+.12*i;
+    const a=Math.max(i===2 ? 6.35 : 2.33,start);
+    v.strip(tint+"25",x,y-.15,a+.32,x,y+.15,70);
+    v.strip(tint,x,y-.022,a,x,y+.022,61);
+    for(let d=(distance+i*4.6)%12;d<49;d+=12){
+      const l=Math.max(a,d), r=d+3.3;
+      if(r<=l) continue;
+      v.strip("#eaffff",x,y-.046,l,x,y+.037,r);
+      const [u,w,k]=v.p(x,y,r);
+      if(Math.abs(u)<v.far+k*.6) glow(g,u,w,1.24*k,.38*k,tint,.86);
+    }
+    const [u,w,k]=v.p(x,y,a);
+    if(Math.abs(u)<v.far+k*.6) glow(g,u,w,k*.98,.29*k,tint,.76);
+  }
+  for(let i=0;i<12;i++) {
+    const a=fraction(i*.617+t*1.67), d=3+a*30;
+    if(d<start) continue;
+    const [u,w,k]=v.p(2.57,.5+.28*a,d);
+    if(Math.abs(u)>v.far+k*2)continue;
+    g.globalAlpha=.72*Math.sin(Math.PI*a)*(1-ease(v.z,d-2,d+.3));
+    g.drawImage(fog,u-k*2.6,w-k,5.2*k,2*k);
+  }
+  g.restore();
+}
+
 // Ombre du pylône, puis lueur rasante réfléchie sur le flanc métallique.
 function lightSweep(v,t,l,r,top,soft) {
   const {strip}=v;
@@ -315,6 +421,7 @@ function cars(g,v,t,soft) {
       strip("#8ba8c7",2.36,.64,d,2.36,.57,d+2.86);
       strip("#8bd6ff",2.35,.49,d+.26,2.35,.42,d+.93);
     }
+    if(close) for(let d=c+.56;d<e-4;d+=5.76) pennant(g,v,2.38,1.46,d,2.38,1.46,d+5.1,.89);
     lightSweep(v,t,l,e,4.4,soft);
   }
 }
@@ -391,6 +498,7 @@ function nose(g,v,t,soft) {
       }
     }
   }
+  for(let d=6.57; d<15; d+=4.5) pennant(g,v,2.36,1.59,d,2.36,1.62,d+4.33,.98);
   lightSweep(v,t,6.3,15.95,4.51,soft);
   if(z>12) return;
   // Les deux flancs suivent le même profil triangulé.
@@ -428,6 +536,7 @@ function nose(g,v,t,soft) {
     q(ice,.085,4.83,6.05,1.7,4.74,6.05,1.7,4.68,5.95,.072,4.79,5.95);
     q("#91a4b9",1.48,2.89,1.73,1.83,4.85,6.06,1.94,4.72,6.06,1.55,2.78,1.73);
   }
+  pennant(g,v,1.77,1.41,1.32,2.28,1.41,6.02,.82);
   if(z>6) return;
   for(const s of [-1,1]) {
     const q=mirrored(s);
@@ -462,12 +571,13 @@ function nose(g,v,t,soft) {
   star(g,x,y,.3*k,"#d4ebff");
 }
 
-function train(g,t,w,h,soft,high) {
+function train(g,t,w,h,soft,high,fog) {
   g.save();
   const v=lens(g,w,h,soft,t,high);
   track(g,v,t,soft);
   cars(g,v,t,soft);
   nose(g,v,t,soft);
+  if(fog) wake(g,v,t,fog);
   g.restore();
 }
 // Les manetons suivent les roues. Les deux bielles gardent une longueur fixe.
@@ -482,6 +592,8 @@ function chassis(g, phase, speed) {
     ring(g,.84,navy,steel,.095);
     ring(g,.75,"#040619",brass,.036);
     ring(g,.68,null,"#50607b",.025);
+    ring(g,.782,null,"#5daaff7a",.046);
+    ring(g,.79,null,ice,.011);
     g.save();
     g.rotate(phase);
     for(let i=0;i<10;i++) {
@@ -492,6 +604,8 @@ function chassis(g, phase, speed) {
       rect(g,black,.43,-.033,.22,.07);
       rect(g,"#999694",.33,-.018,.038,.038);
     }
+    ring(g,.79,null,cyan,.027,-2.61,-1.23);
+    ring(g,.79,null,"#bf9aff",.026,.52,1.91);
     ring(g,.55,null,"#778fa9ad",.013,-2,0);
     ring(g,.63,null,"#a3c2d58a",.048,1,1.9);
     ring(g,.6,null,brass,.105,2.25,4.03);
@@ -547,7 +661,7 @@ function chassis(g, phase, speed) {
 }
 
 // Travelling au ras du rail.
-function wheels(g,t,w,h,soft) {
+function wheels(g,t,w,h,soft,fog) {
   const u = ramp(t,4.28,5.7), d = soft ? .51 : u;
   const phase = (soft ? 1.4 : 45) * u;
   const s = Math.min(w * .59, h * (.39 - d*.2 + d*d*.25));
@@ -610,6 +724,14 @@ function wheels(g,t,w,h,soft) {
     const sweep=span*(fraction(.97-u*3.1)-.5);
     rect(g,linear(g,sweep-.86,0,sweep+.86,0,"#03102400","#040819cf","#aacfff58","#8db4d700"),sweep-.86,-span,1.72,2*span);
     glow(g,sweep,.84,1.51,.18,ice,.61);
+    rect(g,linear(g,0,-1.29,0,-.51,"#457def00","#35befe5b","#4768fa00"),-span,-1.29,span*2,.78);
+    rect(g,cyan,-span,-.87,span*2,.02);
+    for(let i=0;i<14;i++){
+      const a=fraction(i*.618+u*2.7), x=4.4-8.8*a;
+      const y=.77-.47*fraction(i*.19)*a+.084*Math.sin(17*a+i);
+      g.globalAlpha=(.27+.32*a)*Math.sin(Math.PI*a);
+      g.drawImage(fog,x-1.42,y-.39,2.84,.42+.83*a);
+    }
   }
   g.restore();
 }
@@ -687,6 +809,12 @@ function carriage(g,extent,offset,pane,blur) {
         for(const y of [-1.57,-1.498,1.347]) rect(g,"#657a94",x-.596,y,.033,.026);
       }
     }
+    g.save();
+    g.translate(1.8,1.12);g.scale(4.95,.71);
+    wing(g);
+    g.restore();
+    rect(g,linear(g,0,.46,0,.94,"#3286ff00","#319fff57","#447eff00"),1.51,.46,6.93,.48);
+    rect(g,cyan,1.51,.674,6.93,.017);
     rect(g,edge,8.35,-1.68,.12,3.31);
     rect(g,"#0b1325",8.65,-1.68,.36,3.44);
     rect(g,"#32516a",8.68,-1.68,.065,3.44);
@@ -802,7 +930,7 @@ function doors(g,tint,open,light) {
   }
 }
 
-function station(g,t,w,h,soft,tint,pane) {
+function station(g,t,w,h,soft,tint,pane,fog) {
   const { zoom, open, light } = doorState(t,soft);
   const u = 1-ramp(t,5.7,8);
   const dx = soft ? -1.46*u*u : -kinematics(t).remaining;
@@ -856,6 +984,23 @@ function station(g,t,w,h,soft,tint,pane) {
     }
     if(light) glow(g,0,bottom,.77+open,.22,tint,light*.51);
   }
+  if(fog && t<9.5) {
+    const power=(.33+.63*ease(t,6.11,7.77))*(1-ease(t,8.23,9.5));
+    for(let i=0;i<14;i++) {
+      const a=fraction(t*.87+i*.619), sign=i%2?1:-1;
+      const drift=fraction(i*.312+dx*.097);
+      const x=sign*(1.16+a*1.78)+u*(drift-.5)*extent*2;
+      const y=1.69-(.38+.22*Math.sin(i))*a;
+      const size=1.11+a*2;
+      g.globalAlpha=power*Math.sin(a*Math.PI)*.7*(1-u+u*Math.sin(Math.PI*drift));
+      g.drawImage(fog,x-size*.5,y-size*.29,size,.54*size);
+    }
+    g.globalAlpha=1;
+    for(const sign of [-1,1]) {
+      glow(g,sign*1.28,1.5,1.32,.39,cyan,.63*power*(1-light)*(1-u));
+      if(light) glow(g,sign*1.28,1.5,1.32,.39,tint,.76*power*light);
+    }
+  }
   if (u && !soft) {
     g.globalAlpha = Math.min(1,2*u);
     for(let j=0; j<14; j++) {
@@ -877,6 +1022,7 @@ export class Express {
     this.soft = soft;
     this.tint = tint;
     this.pane = paneTexture();
+    this.fog = soft ? null : plume();
     this.resize();
   }
 
@@ -894,12 +1040,12 @@ export class Express {
     const { ctx: g, w, h, soft } = this;
     g.clearRect(-w/2-1,-h/2-1,w+2,h+2);
     if (t < 1.45 || t > DURATION) return;
-    if (t < 4.28) train(g,t,w,h,soft,t>=2.85);
-    else if (t < 5.7) wheels(g,t,w,h,soft);
-    else station(g,t,w,h,soft,this.tint,this.pane);
+    if (t < 4.28) train(g,t,w,h,soft,t>=2.85,this.fog);
+    else if (t < 5.7) wheels(g,t,w,h,soft,this.fog);
+    else station(g,t,w,h,soft,this.tint,this.pane,this.fog);
   }
 
   destroy() {
-    this.canvas = this.ctx = this.pane = null;
+    this.canvas = this.ctx = this.pane = this.fog = null;
   }
 }
