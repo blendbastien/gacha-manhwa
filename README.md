@@ -1,26 +1,33 @@
-# Gacha — `gacha-manhwa`
+# Gacha Manhwa · Appel des Étoiles
 
-Bannières d'invocation, scène cinématique, Hyperligne 3D (three.js), lobby et boutique d'échange. Tout tirage et tout achat est calculé chez le MJ (`scripts/engine.js`).
+**2.0.0** pour Foundry VTT 13 et Manhwa Sheet à partir de 1.67.0.
 
-La documentation détaillée du module est dans `DOCUMENTATION.md`.
+[Manifeste de mise à jour](https://github.com/blendbastien/gacha-manhwa/releases/latest/download/module.json) · [Manifeste 2.0.0 pour The Forge](https://github.com/blendbastien/gacha-manhwa/releases/download/v2.0.0/module.json) · [Guide du module](DOCUMENTATION.md)
 
-Code de la version **1.25.0** (dernière release), pour Foundry VTT v13.
+![Appel au Créateur](assets/createur.webp)
 
-## Liens avec la suite Manhwa
+## Première synthèse
 
-La suite compte un système (Fiche - Manhwa) et 11 modules. La Fiche est le centre : les données partagées y vivent et les modules les lisent via `globalThis.MANHWA`.
+Ouvrez **Appel des Étoiles** dans le menu Manhwa ou depuis les outils de jeton. Sélectionnez votre personnage et une bannière. Consultez les lots et **Taux et détails**, puis choisissez Gold ou tickets avant de lancer une synthèse ×1 ou ×10.
 
-- Utilise la Boutique (objets), les Notifications, et `MANHWA.season`, `pickers`, `attachBack`, `registerMenuTab` (Fiche).
-- Règle commune : un module ne plante jamais si un autre est absent (vérifier `game.modules.get(id)?.active` avant d'appeler son API).
+Le bouton de réglage ouvre vos préférences de révélation et de spectateurs. Le mode **Révélation légère** est sélectionné à la première ouverture. **Résultats immédiats** passe directement aux lots. **Voyage classique** retrouve le train, la 2D et la 3D selon les réglages du poste.
 
-## Livraison
+Le MJ peut ouvrir **Simulation** pour voir les résultats sans modifier de fiche. **Éditer** permet de choisir les bannières, leurs illustrations, les lots, les poids, les coûts et les garanties. Activez la Boutique du Système pour utiliser les lots du Catalogue.
 
-1. Augmenter `version` dans `module.json` (jamais deux livraisons au même numéro).
-2. Construire le zip, qui doit contenir le dossier `gacha-manhwa/` :
-   ```bash
-   mkdir -p build/gacha-manhwa && git archive HEAD | tar -x -C build/gacha-manhwa
-   cd build && zip -qr gacha-manhwa.zip gacha-manhwa
-   ```
-3. Créer la release GitHub `vX.Y.Z` avec **exactement 2 fichiers** : `module.json` et `gacha-manhwa.zip`. Le manifeste pointe vers `releases/latest/download/…`.
-4. The Forge : Bazaar → *Install From Manifest* avec l'URL versionnée `https://github.com/blendbastien/gacha-manhwa/releases/download/vX.Y.Z/module.json`. Ne jamais utiliser *Update All Packages*.
-5. Redémarrer le monde de test, vérifier la version installée et tester.
+## Mise à jour depuis la branche 1.x
+
+Les identifiants du module, les réglages et les données de fiche sont conservés. Les deux illustrations incluses prennent le relais en l’absence de fond et d’illustration personnels. Le pack externe reste facultatif.
+
+Après installation, rechargez le monde et reconnectez les joueurs ensemble. La version 2 met à jour les échanges entre le MJ et les joueurs, notamment pour la déconstruction. Les résultats d’une session précédente restent dans l’historique.
+
+## Vérification et livraison
+
+Exécuter les tests avec Node 22.12 ou ultérieur depuis la racine du dépôt.
+
+```bash
+node --test tests/*.mjs
+git archive --format=zip --prefix=gacha-manhwa/ -o gacha-manhwa.zip HEAD module.json scripts styles assets vendor README.md DOCUMENTATION.md
+unzip -tq gacha-manhwa.zip
+```
+
+Publier le tag du commit vérifié avec deux pièces jointes, `module.json` et `gacha-manhwa.zip`. Le manifeste stable pointe vers la dernière release. L’archive indiquée est propre à chaque version pour éviter les décalages de cache.

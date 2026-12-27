@@ -32,7 +32,7 @@ export const DEFAULT_UNIVERSE = {
     P("p-thalassa", "Thalassa", "ocean", "g-aurore"), P("p-sylvara", "Sylvara", "jungle", "g-aurore"), P("p-amethys", "Améthys", "cristal", "g-pourpre"), P("p-aurum", "Aurum", "aurum", "g-or"),
     P("p-necra", "Nécra", "morte", "g-abime"), P("p-umbra", "Umbra", "abysse", "g-abime")]
 };
-export function universe() { let u = null; try { u = game.settings.get(MOD, "universe"); } catch (e) {} if (!u?.galaxies?.length || !u?.planets?.length) u = foundry.utils.deepClone(DEFAULT_UNIVERSE); return u; }
+export function universe() { let u = null; try { u = game.settings.get(MOD, "universe"); } catch (e) { console.debug("gacha-manhwa", e); } if (!u?.galaxies?.length || !u?.planets?.length) u = foundry.utils.deepClone(DEFAULT_UNIVERSE); return u; }
 export const planetById = (id, u = universe()) => u.planets.find(p => p.id === id) || u.planets[0];
 export const galaxyOf = (p, u = universe()) => u.galaxies.find(g => g.id === p?.galaxy) || u.galaxies[0];
 
@@ -55,7 +55,7 @@ export function trainSkin(b) {
 }
 /** couleurs du tram (réglage général « tramColors ») : suivre l'habillage, ou couleurs personnalisées qui remplacent celles de l'habillage */
 export const TRAM_COLOR_DEFAULTS = { mode: "skin", hull: "#ffffff", hullK: 0, trim: "#ffd88a", lights: "#ffe2b8", glass: "#0a0d14", frost: 0 };
-export function tramColors() { let c = {}; try { c = game.settings.get(MOD, "tramColors") || {}; } catch (e) {} return { ...TRAM_COLOR_DEFAULTS, ...c }; }
+export function tramColors() { let c = {}; try { c = game.settings.get(MOD, "tramColors") || {}; } catch (e) { console.debug("gacha-manhwa", e); } return { ...TRAM_COLOR_DEFAULTS, ...c }; }
 function withTramColors(skin) { const c = tramColors(); if (c.mode !== "custom") return skin;
   return { ...(skin || { key: "custom", name: "Personnalisé" }), hull: c.hull, hullK: Number(c.hullK) || 0, trim: c.trim, lights: c.lights, glass: c.glass, frost: Number(c.frost) || 0 }; }
 /** tout ce que la 3D doit savoir pour une bannière */

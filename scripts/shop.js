@@ -1,98 +1,629 @@
-/* Gacha Manhwa — boutique d'échange (fragments, Gold) façon HSR : sections à gauche, grande grille de cartes. */
-import { MOD, esc, gi, setting, shopCfg, catTypes, itemById, TICKETS, SHOP_GREETING, rankColor, rarColor, tierOf, walletOf, goldOf, fragName, fmt, fmtS, myCharacters, catIconPath, uid, boughtOf, resetOf, resetIn, phoneCosmetics, cosmetics, cosGid } from "./data.js";
+/* Boutique stellaire. Les offres restent dans le réglage shop et les compteurs sur la fiche. */
+import {
+  MOD, CAT, esc, absUrl, img, shopCfg, catApi, catDB, catTypes, itemById, itemResolver, itemPic, ensureVisuals, TICKETS, rankColor, rarColor, catBgOf,
+  walletOf, goldOf, fragName, fmt, fmtS, myCharacters, catIconPath, uid,
+  boughtOf, resetOf, resetIn, cosmetics, cosGid, SHOP_GREETING
+} from "./data.js";
 import { gmDo } from "./engine.js";
-import { itemPic, catBgOf, vis as visApi } from "./data.js";
-import { catSearch } from "./editor.js";
-const { ApplicationV2, DialogV2 } = foundry.applications.api;
+import { playOnce } from "./audio.js";
 
-const STARS = { low: 3, mid: 4, S: 5, SS: 5, SSS: 5 };
-const curIcon = c => c === "gold" ? gi("fa-coins cur-g", "coin") : `<i class="fr ${c}"></i>`;
-const SEC_IMG = { reco: "embExchange", stellar: "fragS", astral: "fragA" };
-const isImg = s => /[\/.]/.test(String(s || "")) && /\.(webp|png|jpe?g|svg|gif|avif)(\?.*)?$/i.test(String(s));
-const SEC_ICONS = ["fa-star", "fa-gem", "fa-sun", "fa-moon", "fa-bolt", "fa-fire", "fa-crown", "fa-ticket", "fa-coins", "fa-gift", "fa-shield-halved", "fa-khanda", "fa-wand-magic-sparkles", "fa-flask", "fa-scroll", "fa-book",
-  "fa-rocket", "fa-satellite", "fa-meteor", "fa-dragon", "fa-heart", "fa-leaf", "fa-snowflake", "fa-mobile-screen", "fa-thumbs-up", "fa-store", "fa-bag-shopping", "fa-cube", "fa-atom", "fa-hourglass-half", "fa-scale-balanced", "fa-dice"];
-const curName = c => c === "gold" ? "Gold" : fragName(c);
+const { ApplicationV2, DialogV2 } = foundry.applications.api;
+const PAGE_SIZE = 24;
+const CURRENCIES = ["stellar", "astral", "gold"];
+const ICONS = [
+  "star", "gem", "sun", "moon", "bolt", "fire", "crown", "ticket", "coins", "gift", "shield-halved",
+  "khanda", "wand-magic-sparkles", "flask", "scroll", "book", "rocket", "satellite", "meteor",
+  "dragon", "heart", "leaf", "snowflake", "mobile-screen", "thumbs-up", "store",
+  "bag-shopping", "cube", "atom", "hourglass-half", "scale-balanced", "dice"
+].map(name => "fa-" + name);
+const DIALOG = ["gm-app", "gm-dialog", "gms-dialog"];
+const CANCEL = { action: "cancel", label: "Annuler" };
+const icon = name => `<i class="fa-solid ${esc(name)}" aria-hidden="true"></i>`;
+const option = (k, name, selected) => `<option value="${esc(k)}"${k === selected ? " selected" : ""}>${esc(name)}</option>`;
+const normalize = text => String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+const money = c => c === "gold" ? "Gold" : fragName(c);
+const funds = a => ({ ...walletOf(a), gold: goldOf(a) });
+const currency = (s, o) => o?.currency || s.currency || "stellar";
+const moneyOptions = c => CURRENCIES.map(k => option(k, money(k), c)).join("");
+const amounts = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 8 });
+const amountText = n => amounts.format(Number(n || 0));
+const amount = (c, n) => `<span class="gms-money ${esc(c)}" title="${esc(money(c))} · ${amountText(n)}" aria-label="${amountText(n)} ${esc(money(c))}">
+  ${c === "gold" ? icon("fa-coins") : `<i class="fr ${esc(c)}" aria-hidden="true"></i>`}${Number.isInteger(Number(n)) ? fmtS(n) : amountText(n)}</span>`;
+const image = (url, cls = "") => `<img class="${cls}" loading="lazy" decoding="async" alt="" src="${esc(url)}">`;
+const sectionIcon = k => !k || /^fa-[\w-]+$/.test(k) ? icon(k || "fa-star") : image(k);
+const sectionArt = s => {
+  const defaults = {
+    reco: ["fa-thumbs-up", "embExchange"], stellar: ["fa-star", "fragS"], astral: ["fa-sun", "fragA"]
+  };
+  const entry = defaults[s.id];
+  const src = document.body.classList.contains("gm-img") && entry && s.icon === entry[0] && img(entry[1]);
+  return src ? image(absUrl(src)) : sectionIcon(s.icon);
+};
+const owns = (a, e) => a && e.cosm && globalThis.MANHWA?.cosmetics?.owns?.(a, e.gid ?? e.cosm);
+
+// Le billet reste identifiable sans pack de médias, y compris si un fichier manque sur Forge.
+function pass(premium) {
+  return `<svg aria-hidden="true" class="gms-pass${premium ? " premium" : ""}" viewBox="0 0 174 106">
+    <path d="M6 4H168V42a11 11 0 0 0 0 22v38H6V64a11 11 0 0 0 0-22Z" fill="#121e38" stroke="currentColor" stroke-width="2"/>
+    <path d="M13 11H161V37l-9 9v14l9 9v26H13V69l9-9V46l-9-9Z" stroke="currentColor" fill="currentColor" fill-opacity=".12"/>
+    <path d="M127 4V102 M134 26h20M134 30h20M134 36h20M134 70h20M134 77h20M134 81h20" stroke="currentColor" stroke-dasharray="3 3"/>
+    <g transform="translate(71 53)" fill="none" stroke="currentColor">
+      <circle r="29"/><circle r="33" stroke-dasharray="2 5"/>
+      <ellipse rx="48" ry="15" transform="rotate(-23)"/>
+      <path d="M0-24 6-6 22 0 6 6 0 24-6 6-22 0-6-6Z" fill="currentColor"/>
+      <path d="M0-11 3 0 0 11-3 0Z" fill="#141d33"/><circle cx="73" r="4" fill="currentColor"/>
+    </g></svg>`;
+}
+
+function artwork(e) {
+  const bg = catBgOf(e);
+  const ticket = e.virtual && !e.cosm;
+  const src = e.cosm ? itemPic(e) : ticket && !document.body.classList.contains("gm-img") ? "" : catIconPath(e);
+  const fallback = ticket ? pass(e.id === "gm-orbis-p")
+    : e.ccss ? `<span class="gms-swatch" style="background:${esc(e.ccss)}"></span>`
+    : icon(e.cosm && (e.cicon || e.icon) || "fa-cube");
+  const svg = src && src.includes(`modules/${CAT}/icons/`) ? "gms-mask" : "";
+  return `<span class="gms-art">
+    <span class="gms-bg ${esc(bg?.cls)}" style="${esc(bg?.style)}"></span>
+    <span class="gms-object" style="color:${esc(e.ccol || "var(--rank)")}">${src ? image(src, svg) : ""}${fallback}</span>
+    ${e.rang ? `<b class="gms-rank" title="Rang ${esc(e.rang)}">${esc(e.rang)}</b>` : ""}
+    ${e.rar ? `<span class="gms-rarity" style="--rar:${esc(rarColor(e.rar))}">${esc(e.rar)}</span>` : ""}
+  </span>`;
+}
+function handleImageFailure(ev) {
+  if (ev.target.matches(".gms-object img")) ev.target.remove();
+  else if (ev.target.matches(".gms-nav img")) ev.target.outerHTML = icon("fa-star");
+}
+
+function stock(o, actor, detailed = false) {
+  if (!o.limit) return "";
+  const left = Math.max(0, o.limit - boughtOf(actor, o));
+  const reset = resetOf(o);
+  const label = reset === "month" ? "mois" : reset === "week" ? "semaine" : "";
+  return `<span class="gms-stock" title="${label ? "Renouvellement dans " + resetIn(reset) : "Limite définitive par personnage"}">
+    ${detailed ? "Restant · " : ""}${left} / ${fmt(o.limit)}${label ? " · " + (detailed ? "renouvellement dans " + resetIn(reset) : label) : ""}</span>`;
+}
+
+function card({ o, e }, { sec, actor, balance, edit }, large) {
+  if (!e) return `<article class="gms-card gms-missing">${icon("fa-box-open")}<b>Objet introuvable</b>
+    <small>${esc(o.id)}</small>${edit ? `<button data-shop="remove" data-key="${esc(o.key)}">Retirer</button>` : ""}</article>`;
+  const c = currency(sec, o);
+  const unavailable = !edit && (owns(actor, e) ? "Débloqué" : o.limit && boughtOf(actor, o) >= o.limit ? "Épuisé" : "");
+  const short = !edit && balance[c] < o.price;
+  const status = unavailable || (short ? "Solde insuffisant" : "");
+  return `<button type="button" class="gms-card${unavailable ? " gms-out" : ""}" style="--rank:${esc(rankColor(e.rang))}"
+      data-shop="${edit ? "offer" : "buy"}" data-key="${esc(o.key)}" title="${esc(e.n)} · ${amountText(o.price)} ${esc(money(c))}">
+    ${artwork(e)}
+    <span class="gms-text"><b>${esc(e.n)}</b>
+      ${large && e.desc ? `<span class="gms-desc">${esc(e.desc)}</span>` : ""}
+      <span class="gms-info">${stock(o, actor) || `<span>${esc(e.cat || e.sub || "")}</span>`}
+        ${status ? `<span class="gms-status">${status}</span>` : ""}</span>
+      <span class="gms-price${short ? " gms-short" : ""}">${amount(c, o.price)}
+        ${large ? `<span class="gms-currency">${esc(money(c))}</span><span class="gms-cta">${edit ? "Modifier" : status ? "Détails" : "Acheter"}</span>` : ""}
+        ${edit ? icon("fa-pen") : unavailable ? icon("fa-lock") : icon("fa-chevron-right")}</span>
+    </span>
+  </button>`;
+}
 
 export class ShopApp extends ApplicationV2 {
-  static MIN_SIZE = { w: 480, h: 400 }; /* taille minimale (appliquée par Manhwa Sheet) */
-  static DEFAULT_OPTIONS = { id: "gm-shop", classes: ["gm-app", "gm-shop", "ms-fsable"], window: { title: "Boutique stellaire", icon: "fa-solid fa-store", resizable: true }, position: { width: 1180, height: 720 } };
-  static open(actorId) { const a = foundry.applications.instances.get("gm-shop") || new ShopApp(); if (actorId) a.actorId = actorId; a.render({ force: true }); return a; }
-  constructor(o) { super(o); this.sec = null; this.actorId = null; this.edit = false; this.ftype = ""; }
-  get actor() { const l = myCharacters(); return l.find(a => a.id === this.actorId) || l[0] || null; }
-  static pic(e) { const p2 = e && !e.cosm && !e.virtual ? itemPic(e) : ""; if (p2) return `<img class="ic2d" src="${esc(p2)}" alt="" loading="lazy" decoding="async">`; return e?.cosm ? (e.cimg ? `<img class="ic2d" src="${esc(e.cimg)}" alt="">` : e.ccss ? `<span class="cosw" style="background:${esc(e.ccss)}"></span>` : `<i class="cosm fa-solid ${esc(e.icon)}" style="color:${esc(e.ccol || "")}"></i>`) : e?.virtual ? `<img class="tkimg" src="${esc(catIconPath(e))}" alt="" loading="lazy" decoding="async">` : `<i class="ico" style="--ico:url('${esc(catIconPath(e))}')"></i>`; }
-  async _renderHTML() {
-    const cfg = shopCfg(); const sec = cfg.sections.find(s => s.id === this.sec) || cfg.sections[0]; this.sec = sec?.id; const a = this.actor; const gm = game.user.isGM; const w = walletOf(a);
-    const offers = (sec?.offers || []).map(o => ({ o, e: itemById(o.id) })).filter(x => x.e || gm);
-    const types = [...new Set(offers.map(x => x.e?.t).filter(Boolean))];
-    const vis = offers.filter(x => !this.ftype || x.e?.t === this.ftype);
-    const card = ({ o, e }) => { if (!e) return `<div class="sc missing"><p>Objet introuvable<br><small>${esc(o.id)}</small></p>${this.edit ? `<button data-a="del" data-k="${o.key}"><i class="fa-solid fa-trash"></i></button>` : ""}</div>`;
-      const cur = o.currency || sec.currency || "stellar"; const have = cur === "gold" ? goldOf(a) : w[cur]; const bought = boughtOf(a, o); const out = o.limit && bought >= o.limit; const rs = resetOf(o); const t = tierOf(e.rang);
-      const cb = catBgOf(e); const tc = visApi()?.tierClass?.(e.rang) || ""; return `<div class="sc t-${t}${tc ? ` t-${tc}` : ""}${out ? " out" : ""}${this.edit ? " editing" : ""}" data-a="${this.edit ? "" : "buy"}" data-k="${o.key}" style="--rc:${rankColor(e.rang)};--rr:${rarColor(e.rar)}"><div class="pic ${cb?.cls || "plain"}" style="${cb?.style || ""}">${ShopApp.pic(e)}<span class="bq-rkb n${String(e.rang || "").length}"><b>${esc(e.rang)}</b></span>${e.rar ? `<span class="sc-rar">${esc(e.rar)}</span>` : ""}<span class="nm">${esc(e.n)}</span><span class="st">${"✦".repeat(STARS[t])}</span>${o.limit ? `<span class="lim" title="${rs === "month" ? `Renouvelé chaque mois (dans ${resetIn("month")})` : rs === "week" ? `Renouvelé chaque semaine (dans ${resetIn("week")})` : "Limite définitive"}">${Math.max(0, o.limit - bought)} / ${o.limit}${rs === "month" ? " · mois" : rs === "week" ? " · sem." : ""}</span>` : ""}</div>${this.edit ? `<div class="sc-ed" data-k="${o.key}"><label class="pr">${curIcon(cur)}<input type="number" min="0" data-of="price" value="${o.price}"></label><select data-of="currency" title="Monnaie">${[["", "Monnaie de la section"], ["stellar", curName("stellar")], ["astral", curName("astral")], ["gold", "Gold"]].map(([k, l]) => `<option value="${k}"${(o.currency || "") === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
-        <label class="lm" title="Limite par personnage (0 = illimitée)"><i class="fa-solid fa-user-lock"></i><input type="number" min="0" data-of="limit" value="${o.limit || 0}"></label><select data-of="reset" title="Renouvellement">${[["month", "Chaque mois"], ["week", "Chaque semaine"], ["none", "Définitive"]].map(([k, l]) => `<option value="${k}"${resetOf({ ...o, limit: o.limit || 1 }) === k ? " selected" : ""}>${l}</option>`).join("")}</select>
-        <button class="del" data-a="del" data-k="${o.key}" title="Retirer de la section"><i class="fa-solid fa-trash"></i></button></div>` : `<div class="price${have < o.price ? " ko" : ""}">${curIcon(cur)}${fmtS(o.price)}</div>`}</div>`; };
-    const chars = myCharacters();
-    return `<div class="gs"><nav class="gs-nav"><div class="ttl">${gi("fa-bag-shopping", "embExchange", "ttl-ic")}<div><small>Boutique stellaire</small><b>${esc(sec?.name || "Boutique stellaire")}</b></div></div>
-        ${cfg.sections.map(s => `<a data-a="sec" data-id="${s.id}" class="${s.id === sec?.id ? "on" : ""}" style="--d:${(cfg.sections.indexOf(s) * -0.8).toFixed(1)}s"><span class="ic"><i class="ring"></i><i class="glow"></i>${isImg(s.icon) ? `<img class="sec-img" src="${esc(s.icon)}" alt="">` : gi(esc(s.icon || "fa-star"), SEC_IMG[s.id] || (s.currency === "astral" ? "fragA" : s.currency === "gold" ? "coin" : "fragS"))}<i class="spk s1"></i><i class="spk s2"></i></span><span class="sn">${esc(s.name)}</span></a>`).join("")}
-        ${gm && this.edit ? `<a data-a="addSec" class="add"><span class="ic"><i class="fa-solid fa-plus"></i></span><span>Nouvelle section</span></a>` : ""}</nav>
-      <section class="gs-main"><header><div class="tabs"><button data-a="ft" data-v="" class="${this.ftype ? "" : "on"}">Tout</button>${types.map(t => `<button data-a="ft" data-v="${esc(t)}" class="${this.ftype === t ? "on" : ""}">${esc(t === "phone" ? "Téléphone" : t === "cosm" ? "Cosmétiques" : catTypes().find(x => x.id === t)?.name || t)}</button>`).join("")}</div>
-        <div class="wal">${chars.length > 1 ? `<select data-k="actor">${chars.map(c => `<option value="${c.id}"${c.id === a?.id ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : ""}<span>${curIcon("stellar")}${fmtS(w.stellar)}</span><span>${curIcon("astral")}${fmtS(w.astral)}</span><span>${curIcon("gold")}${fmtS(goldOf(a))}</span>
-        ${gm ? `<button data-a="edit" class="${this.edit ? "on" : ""}" title="Modifier la boutique"><i class="fa-solid fa-pen"></i></button>` : ""}</div></header>
-        ${this.edit ? `<div class="gs-edit"><div class="ge-sec"><a class="ge-ic" data-a="pickIcon" title="Changer l'icône de la section">${isImg(sec.icon) ? `<img src="${esc(sec.icon)}">` : `<i class="fa-solid ${esc(sec.icon || "fa-star")}"></i>`}<em><i class="fa-solid fa-pen"></i></em></a><label>Nom de la section<input data-f="name" value="${esc(sec.name)}"></label><label>Monnaie<select data-f="currency">${["stellar", "astral", "gold"].map(c => `<option value="${c}"${(sec.currency || "stellar") === c ? " selected" : ""}>${esc(curName(c))}</option>`).join("")}</select></label></div>
-        <div class="ge-btns"><button class="b3 cy" data-a="addOffer"><i class="fa-solid fa-magnifying-glass-plus"></i> Ajouter des objets</button><button class="b3 gd" data-a="addTicket"><i class="fa-solid fa-ticket"></i> Ticket Orbis</button><button class="b3 vi" data-a="addCosm"><i class="fa-solid fa-wand-sparkles"></i> Cosmétiques</button><button class="b3 rd" data-a="delSec"><i class="fa-solid fa-trash"></i> Section</button></div><p class="ge-hint"><i class="fa-solid fa-circle-info"></i> Prix, monnaie, limite et renouvellement se modifient directement sur chaque carte.</p></div>` : ""}
-        <p class="gs-quote">${esc(SHOP_GREETING)}</p>${(sec?.offers || []).some(o => o.limit && resetOf(o) === "month") ? `<p class="gs-renew"><i class="fa-solid fa-rotate"></i> Les limites mensuelles se renouvellent dans <b>${resetIn("month")}</b></p>` : ""}<div class="gs-grid">${vis.map(card).join("")}<div class="sc soon"><div class="ring"><i class="fa-solid fa-hourglass-half"></i></div><b>Restez à l'affût</b><small>De nouveaux objets arrivent bientôt</small></div></div></section></div>`;
+  static MIN_SIZE = { w: 480, h: 400 };
+  static DEFAULT_OPTIONS = {
+    id: "gm-shop", classes: ["gm-app", "gm-shop", "ms-fsable"],
+    window: { title: "Boutique stellaire", icon: "fa-solid fa-store", resizable: true },
+    position: { width: 1180, height: 720 }
+  };
+  static open(actorId) {
+    const app = foundry.applications.instances.get("gm-shop") || ShopApp.instance || new ShopApp();
+    ShopApp.instance = app;
+    if (actorId) app.actorId = actorId;
+    app.render({ force: true });
+    return app;
   }
-  _replaceHTML(html, c) { c.innerHTML = html; c.querySelectorAll("[data-a]").forEach(el => el.addEventListener("click", ev => { ev.stopPropagation(); this.act(el.dataset.a, el); }));
-    c.querySelector('[data-k="actor"]')?.addEventListener("change", e => { this.actorId = e.target.value; this.render(); });
-    c.querySelectorAll("[data-f]").forEach(el => el.addEventListener("change", () => this.saveSec({ [el.dataset.f]: el.value })));
-    c.querySelectorAll(".sc-ed").forEach(box => { box.addEventListener("click", ev => { if (!ev.target.closest('[data-a="del"]')) ev.stopPropagation(); });
-      box.querySelectorAll("[data-of]").forEach(el => el.addEventListener("change", async () => { const cfg = foundry.utils.deepClone(shopCfg()); const s = cfg.sections.find(x => x.id === this.sec); const o = s?.offers.find(x => x.key === box.dataset.k); if (!o) return;
-        const f = el.dataset.of; if (f === "currency") { if (el.value) o.currency = el.value; else delete o.currency; } else if (f === "reset") o.reset = el.value; else o[f] = Math.max(0, Number(el.value) || 0); await this.save(cfg); })); }); }
-  async save(cfg) { await game.settings.set(MOD, "shop", cfg); this.render(); }
-  async saveSec(patch) { const cfg = foundry.utils.deepClone(shopCfg()); const s = cfg.sections.find(x => x.id === this.sec); Object.assign(s, patch); await this.save(cfg); }
-  async act(a, el) {
-    const cfg = foundry.utils.deepClone(shopCfg()); const sec = cfg.sections.find(s => s.id === this.sec);
-    if (a === "sec") { this.sec = el.dataset.id; this.ftype = ""; return this.render(); }
-    if (a === "ft") { this.ftype = el.dataset.v; return this.render(); }
-    if (a === "edit") { this.edit = !this.edit; return this.render(); }
-    if (a === "pickIcon") { const ic = await pickSectionIcon(sec?.icon, cfg); if (ic === null) return; const cfg2 = foundry.utils.deepClone(shopCfg()); const s2 = cfg2.sections.find(x => x.id === this.sec); s2.icon = ic.icon; cfg2.customIcons = ic.custom; return this.save(cfg2); }
-    if (a === "addSec") { cfg.sections.push({ id: uid(), name: "Nouvelle section", icon: "fa-gem", currency: "stellar", offers: [] }); this.sec = cfg.sections.at(-1).id; return this.save(cfg); }
-    if (a === "delSec") { if (cfg.sections.length < 2) return ui.notifications.warn("Il faut au moins une section."); const ok = await DialogV2.confirm({ window: { title: "Supprimer la section" }, content: `<p>Supprimer « ${esc(sec.name)} » et ses offres ?</p>`, classes: ["gm-app", "gm-dialog"] }); if (!ok) return; cfg.sections = cfg.sections.filter(s => s !== sec); this.sec = null; return this.save(cfg); }
-    if (a === "del") { sec.offers = sec.offers.filter(o => o.key !== el.dataset.k); return this.save(cfg); }
-    if (a === "addOffer") { const ids = await catSearch({ title: "Ajouter des objets à l'échange", multi: true }); if (!ids?.length) return; const base = { stellar: 20, astral: 40, gold: 1000 }[sec.currency || "stellar"]; for (const id of ids) { const e = itemById(id); const mult = Math.max(1, ["F", "E", "D", "C", "B", "A", "S", "SS", "SSS"].indexOf(e?.rang) + 1); sec.offers.push({ key: uid(), id, price: base * mult, limit: 0 }); } return this.save(cfg); }
-    if (a === "addTicket") { const r = await DialogV2.wait({ window: { title: "Ajouter un ticket" }, classes: ["gm-app", "gm-dialog"], content: `<p>Quel ticket proposer dans « ${esc(sec.name)} » ?</p>`, buttons: Object.values(TICKETS).map(t => ({ action: t.id, label: t.n })).concat([{ action: "cancel", label: "Annuler" }]), rejectClose: false }); if (!r || r === "cancel") return; sec.offers.push({ key: uid(), id: r, price: 20, limit: 5 }); return this.save(cfg); }
-    if (a === "addCosm") { const list = cosmetics(); if (!list.length) return ui.notifications.warn("Cosmétiques indisponibles : mets à jour Manhwa Sheet."); const have = new Set(sec.offers.map(o => cosGid(o.id)).filter(Boolean));
-      const grp = {}; for (const c of list) (grp[`${c.family} › ${c.kindName}`] ||= []).push(c);
-      const r = await DialogV2.wait({ window: { title: "Cosmétiques", icon: "fa-solid fa-wand-sparkles" }, classes: ["gm-app", "gm-dialog"], position: { width: 560, height: 640 }, content: `<p>Coche les cosmétiques à vendre dans « ${esc(sec.name)} » : carte du joueur (débloqués sur le personnage) et téléphone (débloqués pour ses joueurs). Même liste que le Catalogue.</p><div class="gm-cosm">${Object.entries(grp).map(([g, l]) => `<h4>${esc(g)}</h4>${l.map(c => `<label><input type="checkbox" name="c" value="cs:${esc(c.id)}"${have.has(c.id) ? " checked disabled" : ""}><i class="fa-solid ${esc(c.icon)}" style="color:${esc(c.color || "")}"></i> ${esc(c.name)} <small>${esc(c.rarName)}</small></label>`).join("")}`).join("")}</div>`,
-        buttons: [{ action: "ok", label: "Ajouter", default: true, callback: (ev, btn) => [...btn.form.querySelectorAll('input[name="c"]:checked:not(:disabled)')].map(i => i.value) }, { action: "cancel", label: "Annuler" }], rejectClose: false });
-      if (!Array.isArray(r) || !r.length) return; const base = { stellar: 30, astral: 60, gold: 2000 }[sec.currency || "stellar"]; const mul = { common: 1, rare: 2, epic: 4, legend: 8 };
-      for (const id of r) { const c = list.find(x => `cs:${x.id}` === id); sec.offers.push({ key: uid(), id, price: Math.round(base * (mul[c?.rar] || 1) * (c?.kind === "pack" || c?.kind === "wallpack" ? 3 : 1)), limit: 1, reset: "none" }); } return this.save(cfg); }
-    if (a === "editOffer") { const o = sec.offers.find(x => x.key === el.dataset.k); const e = itemById(o.id);
-      const r = await DialogV2.wait({ window: { title: `Offre — ${e?.n || o.id}` }, classes: ["gm-app", "gm-dialog"], content: `<div class="gm-form"><label>Prix <input type="number" name="price" min="0" value="${o.price}"></label><label>Limite par personnage (0 = illimité) <input type="number" name="limit" min="0" value="${o.limit || 0}"></label><label>Renouvellement de la limite <select name="reset">${[["month", "Chaque mois"], ["week", "Chaque semaine"], ["none", "Jamais (limite définitive)"]].map(([k, l]) => `<option value="${k}"${resetOf({ ...o, limit: o.limit || 1 }) === k ? " selected" : ""}>${l}</option>`).join("")}</select></label><label>Monnaie <select name="currency"><option value="">Celle de la section</option>${["stellar", "astral", "gold"].map(c => `<option value="${c}"${o.currency === c ? " selected" : ""}>${esc(curName(c))}</option>`).join("")}</select></label></div>`,
-        buttons: [{ action: "ok", label: "Enregistrer", default: true, callback: (ev, btn) => ({ price: Number(btn.form.price.value) || 0, limit: Number(btn.form.limit.value) || 0, currency: btn.form.currency.value || undefined, reset: btn.form.reset.value }) }, { action: "cancel", label: "Annuler" }], rejectClose: false });
-      if (!r || r === "cancel") return; Object.assign(o, r); if (!r.currency) delete o.currency; return this.save(cfg); }
-    if (a === "buy") { const o = sec.offers.find(x => x.key === el.dataset.k); const e = itemById(o?.id); const actor = this.actor; if (!o || !e || !actor) return;
-      if (e.cosm && globalThis.MANHWA?.cosmetics?.owns(actor, e.gid)) return ui.notifications.info("Déjà débloqué.");
-      const cur = o.currency || sec.currency || "stellar"; const bought = boughtOf(actor, o); const left = o.limit ? o.limit - bought : 99; if (left <= 0) return ui.notifications.warn("Plus disponible pour ce personnage.");
-      const have = cur === "gold" ? goldOf(actor) : walletOf(actor)[cur]; const maxQ = Math.max(0, Math.min(left, Math.floor(have / Math.max(1, o.price)))); if (!maxQ) return ui.notifications.warn(`Pas assez de ${curName(cur)}.`);
-      const q = await DialogV2.wait({ window: { title: "Boutique stellaire" }, classes: ["gm-app", "gm-dialog", "gm-buy"], content: `<div class="gb" style="--rc:${rankColor(e.rang)}"><div class="pic">${ShopApp.pic(e)}</div><div><b>${esc(e.n)}</b><p>${esc(String(e.desc || "").slice(0, 220))}</p>${e.cosm ? `<input type="hidden" name="q" value="1"><p class="cosm-note"><i class="fa-solid fa-mobile-screen"></i> Se débloque sur ton téléphone.</p>` : `<label>Quantité <input type="number" name="q" min="1" max="${maxQ}" value="1"></label>`}<div class="tot">${curIcon(cur)} <span>${fmt(o.price)}</span> l'unité · solde ${fmt(have)}</div></div></div>`,
-        buttons: [{ action: "ok", label: "Obtenir", default: true, callback: (ev, btn) => Math.max(1, Math.min(maxQ, Number(btn.form.q.value) || 1)) }, { action: "cancel", label: "Annuler" }], rejectClose: false });
-      if (!q || q === "cancel") return; const ok = await gmDo("buy", { section: sec.id, offer: o.key, actor: actor.uuid, qty: q }); if (ok) { (await import("./warp.js")).playOnce("coin", 0.9); this.render(); } }
+
+  sec = null;
+  actorId = null;
+  edit = false;
+  query = "";
+  ftype = "";
+  page = 0;
+  revision = 0;
+  busy = false;
+
+  get actor() { return game.actors.get(this.actorId) ?? null; }
+
+  _onClose() {
+    clearTimeout(this.searchTimer);
+    clearTimeout(this.refreshTimer);
+    if (ShopApp.instance === this) ShopApp.instance = null;
+    this.root = this.cache = this.view = null;
+  }
+
+  // Les filtres et les mises à jour de la fiche réutilisent l'index de la section.
+  index(sec) {
+    if (this.cache?.id === sec.id) return this.cache;
+    const entries = [], types = new Set(), resolve = itemResolver();
+    for (const o of sec.offers || []) {
+      const e = resolve(o.id);
+      if (!e && !game.user.isGM) continue;
+      if (e?.t) types.add(e.t);
+      entries.push({ o, e });
+    }
+    return this.cache = { id: sec.id, entries, types, indexed: 0 };
+  }
+
+  async _renderHTML() {
+    const { sections } = shopCfg();
+    const sec = sections.find(s => s.id === this.sec) || sections.find(s => s.offers?.length) || sections[0];
+    if (this.sec !== sec.id) this.resetFilters();
+    this.sec = sec.id;
+    this.edit = Boolean(this.edit && game.user.isGM);
+    const chars = myCharacters();
+    const actor = chars.find(a => a.id === this.actorId) || chars[0];
+    this.actorId = actor?.id || null;
+    const balance = funds(actor);
+    const index = this.index(sec);
+    const { types, entries } = index;
+    if (!types.has(this.ftype)) this.ftype = "";
+    this.view = { actor, balance, sec, index, edit: this.edit, revision: this.revision };
+    const labels = new Map(catTypes().map(t => [t.id, t.name]));
+    labels.set("phone", "Téléphone");
+    labels.set("cosm", "Cosmétiques");
+    const filters = entries.length > 2 || types.size > 1 || this.query || this.ftype;
+    return `<div class="gms">
+      <header class="gms-top">
+        <strong title="${esc(SHOP_GREETING)}">${icon("fa-star")}Boutique stellaire</strong>
+        ${chars.length > 1 ? `<select data-field="actor" aria-label="Personnage">${chars.map(c => option(c.id, c.name, this.actorId)).join("")}</select>`
+          : `<span class="gms-character">${esc(actor?.name || "Aucun personnage")}</span>`}
+        <div class="gms-wallet">${["gold", "stellar", "astral"].map(c => amount(c, balance[c])).join("")}</div>
+        ${game.user.isGM ? `<button data-shop="edit" aria-pressed="${this.edit}">${this.edit ? icon("fa-check") + "Terminer" : icon("fa-pen") + "Gérer"}</button>` : ""}
+      </header>
+      <nav class="gms-nav" aria-label="Sections">
+        ${sections.map(s => `<button data-shop="section" data-id="${esc(s.id)}" aria-pressed="${s.id === this.sec}">
+          ${sectionArt(s)}<span>${esc(s.name)}</span></button>`).join("")}
+        ${this.edit ? `<button data-shop="newSection">${icon("fa-plus")}Nouvelle section</button>` : ""}
+      </nav>
+      <section class="gms-main">
+        <div class="gms-tools">
+          <strong title="${esc(sec.name)}">${esc(sec.name)}</strong>
+          <select data-field="section" aria-label="Section">${sections.map(s => option(s.id, s.name, this.sec)).join("")}</select>
+          ${this.edit ? `<button data-shop="newSection" title="Nouvelle section" aria-label="Nouvelle section">${icon("fa-plus")}</button>` : ""}
+          ${filters ? `<input type="search" data-field="search" placeholder="Rechercher…" aria-label="Rechercher une offre" value="${esc(this.query)}">
+            <select data-field="type" aria-label="Type d'objet">${option("", "Tous les types", this.ftype)}
+              ${[...types].map(t => option(t, labels.get(t) || t, this.ftype)).join("")}</select>` : ""}
+        </div>
+        <div class="gms-scroll">
+          ${this.edit ? `<div class="gms-manage">
+            <button data-shop="addOffer">${icon("fa-plus")}Objets</button>
+            <button data-shop="addTicket">${icon("fa-ticket")}Ticket Orbis</button>
+            <button data-shop="addCosm">${icon("fa-wand-magic-sparkles")}Cosmétiques</button>
+            <button data-shop="settings">${icon("fa-sliders")}Section</button>
+            <button data-shop="delSection" class="gms-danger" title="Supprimer la section" aria-label="Supprimer la section">${icon("fa-trash")}</button>
+          </div>` : ""}
+          <div class="gms-list"></div>
+        </div>
+        <div class="gms-pages"></div>
+      </section>
+    </div>`;
+  }
+
+  _replaceHTML(html, content) {
+    const old = content.querySelector(".gms-scroll")?.scrollTop || 0;
+    const top = content.querySelector(".gms-nav")?.scrollTop || 0;
+    content.innerHTML = html;
+    const root = this.root = content.querySelector(".gms");
+    this.showPage();
+    if (!this.visuals) {
+      this.visuals = ensureVisuals().then(() => {
+        if (!this.root?.isConnected) return;
+        const scroll = this.root.querySelector(".gms-scroll");
+        const y = scroll.scrollTop;
+        this.showPage();
+        scroll.scrollTop = y;
+      });
+      const api = catApi();
+      if (api?.loadBase && !catDB()) Promise.resolve(api.loadBase()).then(() => {
+        if (!this.root?.isConnected) return;
+        this.cache = null;
+        this.invalidate();
+      }).catch(e => console.warn(MOD, "Catalogue indisponible", e));
+    }
+    if (!this.resetScroll) root.querySelector(".gms-scroll").scrollTop = old;
+    this.resetScroll = false;
+    const nav = root.querySelector(".gms-nav");
+    nav.scrollTop = top;
+    const field = name => root.querySelector(`[data-field="${name}"]`);
+    root.addEventListener("error", handleImageFailure, true);
+    field("search")?.addEventListener("input", ev => {
+      this.query = ev.target.value;
+      this.page = 0;
+      clearTimeout(this.searchTimer);
+      this.searchTimer = setTimeout(() => { if (root.isConnected) this.showPage(); }, 75);
+    });
+    field("actor")?.addEventListener("change", ev => {
+      this.actorId = ev.target.value;
+      this.render();
+    });
+    field("type")?.addEventListener("change", ev => {
+      this.ftype = ev.target.value;
+      this.page = 0;
+      this.showPage();
+    });
+    root.addEventListener("keydown", ev => {
+      if (ev.key === "Enter" && ev.target.dataset.field === "page") {
+        ev.preventDefault();
+        ev.target.blur();
+      }
+    });
+    root.addEventListener("change", ev => {
+      if (ev.target.dataset.field === "page" && Number.isInteger(ev.target.valueAsNumber)) {
+        this.page = ev.target.valueAsNumber - 1;
+        this.showPage();
+      }
+    });
+    field("section").addEventListener("change", ev => this.selectSection(ev.target.value));
+    root.addEventListener("click", ev => {
+      const button = ev.target.closest("[data-shop]");
+      if (!button || button.disabled || this.busy) return;
+      ev.stopPropagation();
+      const { shop, id, key } = button.dataset;
+      if (shop === "section") return this.selectSection(id);
+      if (shop === "prev" || shop === "next") {
+        this.page += shop === "next" ? 1 : -1;
+        return this.showPage();
+      }
+      if (shop === "edit" && game.user.isGM) {
+        this.edit = !this.edit;
+        return this.render();
+      }
+      this.act(shop, key);
+    });
+  }
+
+  resetFilters() {
+    this.ftype = this.query = "";
+    this.page = 0;
+    this.resetScroll = true;
+  }
+  selectSection(id) {
+    if (id === this.sec) return;
+    this.sec = id;
+    this.resetFilters();
+    this.render();
+  }
+
+  showPage() {
+    clearTimeout(this.searchTimer);
+    const { index } = this.view;
+    const { entries } = index;
+    const list = this.root.querySelector(".gms-list");
+    const text = normalize(this.query);
+    // Index textuel à la première recherche seulement. Laisser la main entre les lots.
+    if (text && index.indexed < entries.length) {
+      const deadline = performance.now() + 5;
+      while (index.indexed < entries.length) {
+        const { e, o } = entries[index.indexed];
+        entries[index.indexed++].match = normalize([e?.n, e?.cat, e?.sub, e?.rang, e?.rar, o.id].join(" "));
+        if (index.indexed % 128 === 0 && performance.now() > deadline) {
+          list.inert = true;
+          list.setAttribute("aria-busy", "true");
+          this.searchTimer = setTimeout(() => { if (this.root?.isConnected) this.showPage(); }, 0);
+          return;
+        }
+      }
+    }
+    list.inert = false;
+    list.removeAttribute("aria-busy");
+    if (index.text !== text || index.type !== this.ftype) {
+      index.type = this.ftype;
+      index.text = text;
+      index.matches = !this.ftype && !text ? entries : entries.filter(x =>
+        (!this.ftype || x.e?.t === this.ftype) && (!text || x.match.includes(text)));
+    }
+    const items = index.matches;
+    const pages = Math.ceil(items.length / PAGE_SIZE);
+    this.page = Math.max(0, Math.min(this.page, pages - 1));
+    const start = this.page * PAGE_SIZE;
+    this.root.querySelector(".gms-scroll").scrollTop = 0;
+    const large = entries.length <= 2;
+    list.classList.toggle("gms-featured", large);
+    list.innerHTML = items.slice(start, start + PAGE_SIZE).map(x => card(x, this.view, large)).join("") ||
+      `<div class="gms-empty">${icon("fa-box-open")}${entries.length ? "Aucune offre ne correspond à la recherche." :
+        this.edit ? "Ajoute un objet, un ticket ou un cosmétique à cette section." : "Aucune offre dans cette section."}</div>`;
+    this.root.querySelector(".gms-pages").innerHTML = pages > 1 ? `
+      <span>${fmt(start + 1)} – ${fmt(Math.min(start + PAGE_SIZE, items.length))} sur ${fmt(items.length)}</span>
+      <button data-shop="prev" aria-label="Page précédente"${this.page ? "" : " disabled"}>${icon("fa-chevron-left")}</button>
+      <label><input data-field="page" type="number" min="1" max="${pages}" value="${this.page + 1}" aria-label="Aller à la page"> / ${pages}</label>
+      <button data-shop="next" aria-label="Page suivante"${this.page + 1 < pages ? "" : " disabled"}>${icon("fa-chevron-right")}</button>` : "";
+  }
+
+  // Une seule confirmation à la fois. Si un autre MJ modifie la boutique, son réglage est prioritaire.
+  async act(action, key) {
+    if (this.busy) return;
+    this.busy = true;
+    const rev = this.revision;
+    const { sec, actor } = this.view;
+    const o = key && sec.offers?.find(x => x.key === key);
+    try {
+      if (action === "buy" && !this.edit) {
+        if (!actor) return ui.notifications.warn("Choisis un personnage pour acheter.");
+        const ok = await buy(sec, o, actor);
+        if (ok) { this.dirty = true; playOnce("coin", 0.9); }
+        return;
+      }
+      if (!game.user.isGM || !this.edit) return;
+      if (this.view.revision !== rev) { this.dirty = true; return; }
+      const cfg = shopCfg();
+      const apply = await change(action, sec, o, cfg);
+      if (!apply) return;
+      if (!this.rendered || this.view === null) return;
+      if (rev !== this.revision) return ui.notifications.warn("La boutique a changé pendant la modification. Vérifie les offres avant de réessayer.");
+      const next = foundry.utils.deepClone(cfg);
+      const focus = apply(next, next.sections.find(s => s.id === sec.id));
+      await game.settings.set(MOD, "shop", next);
+      if (focus !== undefined) {
+        this.sec = focus;
+        this.resetFilters();
+        if (action.startsWith("add")) this.page = Math.floor((sec.offers?.length || 0) / PAGE_SIZE);
+      }
+      this.cache = null;
+      this.dirty = true;
+    } catch (error) {
+      console.error(MOD, "Boutique stellaire", error);
+      ui.notifications.error("Boutique stellaire — " + error.message);
+    } finally {
+      this.busy = false;
+      if (this.dirty && this.rendered) {
+        clearTimeout(this.refreshTimer);
+        this.dirty = false;
+        this.render();
+      }
+    }
+  }
+
+  invalidate() {
+    this.dirty = true;
+    clearTimeout(this.refreshTimer);
+    if (!this.busy) this.refreshTimer = setTimeout(() => {
+      if (!this.rendered || this.busy || !this.dirty) return;
+      this.dirty = false;
+      this.render();
+    }, 100);
   }
 }
-Hooks.on("updateSetting", s => { if (s.key === `${MOD}.shop`) foundry.applications.instances.get("gm-shop")?.render(); });
-let _st = 0; Hooks.on("updateActor", a => { const s = foundry.applications.instances.get("gm-shop"); if (s?.rendered && s.actor?.id === a.id) { clearTimeout(_st); _st = setTimeout(() => s.rendered && s.render(), 120); } });   /* 1.19 : un achat = plusieurs mises à jour → un seul rendu */
 
-/* 1.21 — choix de l'icône d'une section : grille d'icônes + images personnelles (bouton « + », gardées pour les autres sections) */
-async function pickSectionIcon(cur, cfg) {
-  let custom = [...(cfg.customIcons || [])];
-  const body = () => `<div class="gm-icpick"><h5>Icônes</h5><div class="g">${SEC_ICONS.map(i => `<a data-ic="${i}" class="${cur === i ? "on" : ""}"><i class="fa-solid ${i}"></i></a>`).join("")}</div>
-    <h5>Mes images</h5><div class="g img">${custom.map(p => `<a data-ic="${esc(p)}" class="${cur === p ? "on" : ""}"><img src="${esc(p)}"><b data-rm="${esc(p)}" title="Retirer de la liste"><i class="fa-solid fa-xmark"></i></b></a>`).join("")}<a class="plus" data-add="1" title="Ajouter une image (tes fichiers)"><i class="fa-solid fa-plus"></i></a></div></div>`;
-  let chosen = cur;
-  const r = await DialogV2.wait({ window: { title: "Icône de la section", icon: "fa-solid fa-icons" }, classes: ["gm-app", "gm-dialog", "gm-icdlg"], position: { width: 560 }, content: body(),
-    render: (ev, dlg) => { const root = dlg.element; const box = () => root.querySelector(".gm-icpick");
-      root.addEventListener("click", async e => { const rm = e.target.closest("[data-rm]"); if (rm) { e.preventDefault(); e.stopPropagation(); custom = custom.filter(x => x !== rm.dataset.rm); box().outerHTML = body(); return; }
-        if (e.target.closest("[data-add]")) { e.preventDefault(); const FP = foundry.applications.apps.FilePicker.implementation; new FP({ type: "image", callback: p => { if (!custom.includes(p)) custom.push(p); chosen = p; cur = p; box().outerHTML = body(); } }).render(true); return; }
-        const a = e.target.closest("[data-ic]"); if (!a) return; e.preventDefault(); chosen = a.dataset.ic; cur = chosen; root.querySelectorAll("[data-ic].on").forEach(x => x.classList.remove("on")); a.classList.add("on"); }); },
-    buttons: [{ action: "ok", label: "Choisir", icon: "fa-solid fa-check", default: true }, { action: "cancel", label: "Annuler" }], rejectClose: false });
-  if (r !== "ok") return null; return { icon: chosen, custom };
+for (const hook of ["updateSetting", "createSetting"]) Hooks.on(hook, s => {
+  const app = foundry.applications.instances.get("gm-shop");
+  if (!app?.rendered) return;
+  if (s.key === MOD + ".shop") app.revision++;
+  else if (![".delta", ".picPath", ".season"].some(k => s.key === CAT + k) && !["fragNames", "goldKey", "assetPath", "hdIcons"].some(k => s.key === MOD + "." + k)) return;
+  app.cache = null;
+  app.invalidate();
+});
+Hooks.on("updateActor", (actor, changes) => {
+  const app = foundry.applications.instances.get("gm-shop");
+  if (!app?.rendered || actor.id !== app.actorId) return;
+  if (!changes || changes.flags || changes.system?.resources || changes.name || changes.ownership ||
+      Object.keys(changes).some(k => k.startsWith("flags.") || k.startsWith("system.resources."))) app.invalidate();
+});
+
+async function buy(sec, o, actor) {
+  const e = o && itemById(o.id);
+  if (!e) { ui.notifications.warn("Cette offre n’est plus disponible."); return false; }
+  const cur = currency(sec, o), unit = Number(o.price ?? 0), have = funds(actor)[cur];
+  const left = o.limit ? Math.max(0, o.limit - boughtOf(actor, o)) : 99;
+  const maxQty = Math.min(e.cosm ? 1 : 99, left, unit ? Math.floor(have / unit) : 99);
+  const reason = owns(actor, e) ? "Déjà débloqué." : !left ? "Limite atteinte pour ce personnage."
+    : !Number.isFinite(unit) || unit < 0 || !CURRENCIES.includes(cur) ? "Offre invalide. Préviens le MJ."
+    : maxQty < 1 ? "Solde insuffisant." : "";
+  const quantity = e.cosm
+    ? `<span>${String(e.gid ?? e.cosm).startsWith("phone:") ? "Téléphone" : "Carte du joueur"}</span>`
+    : `<label>Quantité<input type="number" name="qty" value="1" min="1" max="${maxQty}" required></label>`;
+  const result = await DialogV2.wait({
+    window: { title: "Boutique stellaire" }, classes: DIALOG, position: { width: 540 }, rejectClose: false,
+    content: `<div class="gms-purchase" style="--rank:${esc(rankColor(e.rang))}">${artwork(e)}
+      <div><strong>${esc(e.n)}</strong><p>${esc(e.desc)}</p>${stock(o, actor, true)}</div>
+      <div class="gms-unit"><span>${esc(actor.name)}</span><b>${amountText(unit)} ${esc(money(cur))} / unité</b></div>
+      ${reason ? `<p class="gms-blocked">${reason} Solde actuel · ${amountText(have)} ${esc(money(cur))}</p>` :
+        `<div class="gms-total">${quantity}<div aria-live="polite"><b data-total></b><small data-after></small></div></div>`}
+    </div>`,
+    render: (ev, dlg) => {
+      const root = dlg.element;
+      root.addEventListener("error", handleImageFailure, true);
+      if (reason) return;
+      const input = root.querySelector('[name="qty"]');
+      const update = () => {
+        const qty = input ? input.valueAsNumber : 1;
+        const valid = Number.isSafeInteger(qty) && qty >= 1 && qty <= maxQty;
+        const total = unit * qty;
+        root.querySelector("[data-total]").textContent = valid ? `Total · ${amountText(total)} ${money(cur)}` : `Entre 1 et ${maxQty}`;
+        root.querySelector("[data-after]").textContent = valid ? `Solde après achat · ${amountText(have - total)}` : "";
+        const submit = root.querySelector('[data-action="ok"]');
+        if (submit) submit.disabled = !valid;
+      };
+      input?.addEventListener("input", update);
+      update();
+    },
+    buttons: reason ? [{ action: "close", label: "Fermer" }] : [
+      { action: "ok", label: "Acheter", default: true, callback: (ev, btn) =>
+        e.cosm ? 1 : btn.form.elements.namedItem("qty").valueAsNumber }, CANCEL
+    ]
+  });
+  if (reason || !Number.isSafeInteger(result) || result < 1 || result > maxQty) return false;
+  return gmDo("buy", { section: sec.id, offer: o.key, actor: actor.uuid, qty: result,
+    expectedId: o.id, expectedPrice: unit, expectedCurrency: cur });
+}
+
+async function change(action, sec, o, cfg) {
+  if (action === "delSection") {
+    if (cfg.sections.length < 2) { ui.notifications.warn("Conserve au moins une section."); return; }
+    const ok = await confirmRemoval(`la section « ${esc(sec.name)} » et toutes ses offres`);
+    if (ok) return next => {
+      next.sections = next.sections.filter(s => s.id !== sec.id);
+      return next.sections[0].id;
+    };
+    return;
+  }
+  if (action === "newSection" || action === "settings") {
+    const create = action === "newSection";
+    const result = await editSection(create ? { name: "", icon: "fa-gem" } : sec, cfg.customIcons);
+    if (!result) return;
+    return (next, s) => {
+      next.customIcons = result.custom;
+      if (create) {
+        const id = uid();
+        next.sections.push({ id, ...result.fields, offers: [] });
+        return id;
+      }
+      Object.assign(s, result.fields);
+    };
+  }
+  if (action === "offer" || action === "remove") {
+    if (!o) return;
+    const name = itemById(o.id)?.n || o.id;
+    const result = action === "remove" ? "remove" : await editOffer(sec, o, name);
+    if (result === "remove") {
+      const ok = await confirmRemoval(`l’offre « ${esc(name)} » de cette section`);
+      if (ok) return (_, s) => { s.offers = s.offers.filter(x => x.key !== o.key); };
+    } else if (result && typeof result === "object") {
+      return (_, s) => {
+        const target = s.offers.find(x => x.key === o.key);
+        Object.assign(target, result);
+        if (!result.currency) delete target.currency;
+      };
+    }
+    return;
+  }
+  const additions = await addOffers(action, sec);
+  if (additions?.length) return (_, s) => {
+    (s.offers ||= []).push(...additions);
+    return s.id;
+  };
+}
+
+function confirmRemoval(label) {
+  return DialogV2.confirm({ window: { title: "Confirmer la suppression" }, classes: DIALOG,
+    content: `<p>Supprimer ${label} ?</p>`, rejectClose: false });
+}
+
+async function editOffer(sec, o, name) {
+  const reset = resetOf({ ...o, limit: o.limit || 1 });
+  return DialogV2.wait({
+    window: { title: "Modifier une offre" }, classes: DIALOG, position: { width: 480 }, rejectClose: false,
+    content: `<strong>${esc(name)}</strong><div class="gms-form">
+      <label>Prix unitaire<input type="number" name="price" value="${esc(o.price)}" min="0" step="any" required></label>
+      <label>Monnaie<select name="currency">${option("", "Section · " + money(currency(sec)), o.currency || "")}${moneyOptions(o.currency)}</select></label>
+      <label>Limite par personnage<input type="number" name="limit" value="${esc(o.limit || 0)}" min="0" required><small>0 pour un stock illimité</small></label>
+      <label>Renouvellement<select name="period">${option("month", "Chaque mois", reset)}
+        ${option("week", "Chaque semaine", reset)}${option("none", "Jamais", reset)}</select></label>
+    </div>`,
+    buttons: [
+      { action: "ok", label: "Enregistrer", default: true, callback: (ev, btn) => {
+        const values = new FormData(btn.form);
+        const price = Number(values.get("price")), limit = Number(values.get("limit"));
+        if (!Number.isFinite(price) || price < 0 || !Number.isSafeInteger(limit) || limit < 0) {
+          ui.notifications.warn("Vérifie le prix et la limite par personnage.");
+          return false;
+        }
+        return { price, limit, currency: values.get("currency"), reset: values.get("period") };
+      } }, { action: "remove", label: "Retirer" }, CANCEL
+    ]
+  });
+}
+
+async function editSection(sec, icons = []) {
+  let selected = sec.icon || "fa-star";
+  let custom = [...icons];
+  const picker = () => `<div class="gms-icons">
+    ${[...ICONS, ...custom].map(k => `<span><button type="button" data-icon="${esc(k)}" aria-label="${esc(k)}" aria-pressed="${selected === k}">
+      ${sectionIcon(k)}</button>${custom.includes(k) ? `<button type="button" data-delete="${esc(k)}" title="Retirer de la liste">${icon("fa-xmark")}</button>` : ""}</span>`).join("")}
+    <button type="button" data-add title="Ajouter une image" aria-label="Ajouter une image">${icon("fa-plus")}</button>
+  </div>`;
+  const result = await DialogV2.wait({
+    window: { title: sec.id ? "Modifier la section" : "Nouvelle section" }, classes: DIALOG, position: { width: 520 }, rejectClose: false,
+    content: `<div class="gms-form"><label>Nom<input name="sectionName" value="${esc(sec.name)}" required></label>
+      <label>Monnaie par défaut<select name="currency">${moneyOptions(currency(sec))}</select></label></div>
+      <b>Icône de section</b>${picker()}`,
+    render: (ev, dlg) => {
+      const root = dlg.element;
+      const refresh = () => { const el = root.querySelector(".gms-icons"); if (el) el.outerHTML = picker(); };
+      root.addEventListener("click", ev => {
+        const button = ev.target.closest(".gms-icons button");
+        if (!button) return;
+        ev.preventDefault();
+        if (button.hasAttribute("data-add")) {
+          const FP = foundry.applications.apps.FilePicker.implementation;
+          new FP({ type: "image", callback: path => {
+            if (!custom.includes(path)) custom.push(path);
+            selected = path;
+            refresh();
+          } }).render(true);
+        } else if (button.dataset.delete) {
+          custom = custom.filter(p => p !== button.dataset.delete);
+          refresh();
+        } else {
+          selected = button.dataset.icon;
+          root.querySelector('.gms-icons [aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+          button.setAttribute("aria-pressed", "true");
+        }
+      });
+    },
+    buttons: [{ action: "ok", label: "Enregistrer", default: true, callback: (ev, btn) => {
+      const values = new FormData(btn.form);
+      const name = values.get("sectionName")?.trim();
+      if (!name) { ui.notifications.warn("Donne un nom à la section."); return false; }
+      return { fields: { name, currency: values.get("currency"), icon: selected }, custom };
+    } }, CANCEL]
+  });
+  return result?.fields ? result : null;
+}
+
+async function addOffers(action, sec) {
+  if (action === "addOffer") {
+    const { catSearch } = await import("./editor.js");
+    const ids = await catSearch({ title: "Ajouter des objets à l’échange", multi: true });
+    if (!Array.isArray(ids) || !ids.length) return;
+    const resolve = itemResolver(), base = { stellar: 20, astral: 40, gold: 1000 }[currency(sec)];
+    return ids.map(id => {
+      const e = resolve(id);
+      const mult = Math.max(1, ["F", "E", "D", "C", "B", "A", "S", "SS", "SSS"].indexOf(e?.rang) + 1);
+      return { key: uid(), id, price: base * mult, limit: 0 };
+    });
+  }
+  if (action === "addTicket") {
+    const id = await DialogV2.wait({
+      window: { title: "Ajouter un ticket" }, classes: DIALOG, rejectClose: false,
+      content: `<p>Quel ticket proposer dans « ${esc(sec.name)} » ?</p>`,
+      buttons: [...Object.values(TICKETS).map(t => ({ action: t.id, label: t.n })), CANCEL]
+    });
+    if (Object.hasOwn(TICKETS, id)) return [{ key: uid(), id, price: 20, limit: 5 }];
+  }
+  if (action !== "addCosm") return;
+  const list = cosmetics();
+  if (!list.length) { ui.notifications.warn("Cosmétiques indisponibles. Vérifie la version de Manhwa Sheet."); return; }
+  const resolve = itemResolver();
+  const have = new Set((sec.offers || []).map(x => cosGid(x.id) || resolve(x.id)?.cosm).filter(Boolean));
+  const groups = new Map(), byId = new Map();
+  for (const c of list) {
+    const group = [c.family, c.kindName].filter(Boolean).join(" · ");
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(c);
+    byId.set("cs:" + c.id, c);
+  }
+  const picked = await DialogV2.wait({
+    window: { title: "Ajouter des cosmétiques" }, classes: DIALOG, position: { width: 600 }, rejectClose: false,
+    content: `<div class="gms-cosm">${[...groups].map(([group, entries]) => `<strong>${esc(group)}</strong>
+      ${entries.map(c => `<label>
+        <input type="checkbox" name="cosmetic" value="cs:${esc(c.id)}"${have.has(c.id) ? " checked disabled" : ""}>
+        ${icon(c.icon || "fa-star")}${esc(c.name)}<small>${esc(c.rarName)}</small></label>`).join("")}`).join("")}</div>`,
+    buttons: [{ action: "ok", label: "Ajouter", default: true,
+      callback: (ev, btn) => new FormData(btn.form).getAll("cosmetic") }, CANCEL]
+  });
+  if (!Array.isArray(picked)) return;
+  const base = { stellar: 30, astral: 60, gold: 2000 }[currency(sec)];
+  return picked.map(id => {
+    const c = byId.get(id);
+    const mult = { common: 1, rare: 2, epic: 4, legend: 8 }[c?.rar] || 1;
+    const price = Math.round(base * mult * (["pack", "wallpack"].includes(c?.kind) ? 3 : 1));
+    return { key: uid(), id, price, limit: 1, reset: "none" };
+  });
 }

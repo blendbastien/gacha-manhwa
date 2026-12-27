@@ -1,6 +1,6 @@
 /* Gacha Manhwa — éditeur des bannières (MJ) + réglages généraux + recherche dans le Catalogue. */
-import { MOD, CAT, esc, setting, asset, ASSETS, TICKETS, DEFAULT_CLIMAX, climaxOf, banners, newBanner, poolOf, rankList, rankColor, catDB, catTypes, catTree, catWorlds, itemById, catIconPath, DEFAULT_RATES, DEFAULT_FRAG, fragName, uid, itemPic, RATE_PRESETS, pityRank, shopBlocks } from "./data.js";
-import { bgOf, thumbOf, bannerMainHTML, fitText } from "./warp.js";
+import { MOD, CAT, esc, ensureVisuals, setting, asset, ASSETS, TICKETS, DEFAULT_CLIMAX, climaxOf, banners, newBanner, poolOf, rankList, rankColor, catDB, catTypes, catTree, catWorlds, itemById, catIconPath, DEFAULT_RATES, DEFAULT_FRAG, fragName, uid, itemPic, RATE_PRESETS, pityRank, shopBlocks } from "./data.js";
+import { bgOf, thumbOf, bannerMainHTML } from "./warp.js";
 import { universe, lookFor, planetById, galaxyOf, GALAXY_PRESETS, PLANET_PRESETS, skinChoices, DEFAULT_UNIVERSE, tramColors, TRAM_COLOR_DEFAULTS } from "./universe.js";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const FP = () => foundry.applications.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
@@ -38,8 +38,23 @@ const get = (o, p) => foundry.utils.getProperty(o, p);
 export class EditorApp extends ApplicationV2 {
   static MIN_SIZE = { w: 620, h: 420 }; /* taille minimale (appliquée par Manhwa Sheet) */
   static DEFAULT_OPTIONS = { id: "gm-editor", classes: ["gm-app", "gm-editor"], window: { title: "Appel des Étoiles — Éditeur des bannières", icon: "fa-solid fa-pen-ruler", resizable: true }, position: { width: 1360, height: 800 } };
-  static open(sel) { const a = foundry.applications.instances.get("gm-editor") || new EditorApp(); if (sel) a.sel = sel; a.render({ force: true }); return a; }
-  constructor(o) { super(o); this.list = banners(); this.sel = this.list[0]?.id || null; this.tab = "look"; this.dirty = false; }
+  static open(sel) { if (!game.user.isGM) return null; const a = foundry.applications.instances.get("gm-editor") || new EditorApp(); if (sel) a.sel = sel; a.render({ force: true }); return a; }
+  constructor(o) { super(o); this.source = JSON.stringify(setting("banners")); this.list = foundry.utils.deepClone(banners()); this.sel = this.list[0]?.id || null; this.tab = "look"; this.dirty = false; }
+  _onFirstRender() {
+    ensureVisuals().then(() => { if (this.rendered) this.refreshPreview(); });
+  }
+  async saveBanners() {
+    if (!this.dirty) return true;
+    if (JSON.stringify(setting("banners")) !== this.source) {
+      ui.notifications.warn("Les bannières ont changé depuis l’ouverture. Copie tes modifications puis rouvre l’éditeur pour récupérer la dernière version.");
+      return false;
+    }
+    const copy = foundry.utils.deepClone(this.list);
+    await game.settings.set(MOD, "banners", copy);
+    this.source = JSON.stringify(setting("banners"));
+    this.dirty = JSON.stringify(copy) !== JSON.stringify(this.list);
+    return !this.dirty;
+  }
   get b() { return this.list.find(x => x.id === this.sel) || null; }
   async _renderHTML() {
     const b = this.b; const L = this.list;
@@ -57,12 +72,12 @@ export class EditorApp extends ApplicationV2 {
   imgSlot(p, label, hint) { const v = get(this.b, p) || ""; return `<div class="slot"><div class="pv" style="${v ? `background-image:url('${esc(v)}')` : ""}">${v ? "" : '<i class="fa-regular fa-image"></i>'}</div><div class="in"><b>${label}</b><em>${hint}</em><div class="row"><input type="text" data-p="${p}" value="${esc(v)}" placeholder="chemin de l'image"><button data-a="pick" data-p="${p}" title="Parcourir"><i class="fa-solid fa-folder-open"></i></button>${v ? `<button data-a="clr" data-p="${p}" title="Vider"><i class="fa-solid fa-xmark"></i></button>` : ""}</div></div></div>`; }
   look(b) {
     return `<div class="ge-look"><div class="ge-form">
-      <div class="grid2">${this.f("Nom", this.inp("name"))}${this.f("Étiquette", this.inp("tag"), "", "ex. Synthèse limitée, Collaboration…")}${this.f("Sous-titre", this.inp("sub"), "c2")}${this.f("Texte d'ambiance", `<textarea data-p="lore" rows="2">${esc(b.lore)}</textarea>`, "c2", "Affiché dans les détails, et sur la page s'il n'y a pas d'objet à l'affiche.")}
+      <div class="grid2">${this.f("Nom", this.inp("name"))}${this.f("Étiquette", this.inp("tag"), "", "ex. Synthèse limitée, Collaboration…")}${this.f("Sous-titre", this.inp("sub"), "c2")}${this.f("Texte d'ambiance", `<textarea data-p="lore" rows="2">${esc(b.lore)}</textarea>`, "c2", "Visible dans les détails et sous le titre en l’absence de sous-titre.")}
       ${this.f("Couleur principale", this.inp("color", "color"))}${this.f("Couleur d'accent", this.inp("color2", "color"))}</div>
       <h4>Emplacements d'images</h4><div class="slots">${this.imgSlot("img.bg", "Fond", "Grande image de fond (paysage 16:9, 1920 × 1080).")}${this.imgSlot("img.art", "Illustration", "Personnage ou objet mis en avant (PNG détouré).")}${this.imgSlot("img.thumb", "Vignette", "Petite image de la liste à gauche (sinon le fond).")}${this.imgSlot("img.logo", "Logo", "Titre graphique ou emblème, en haut à droite.")}</div>
       <div class="grid3">${this.f("Illustration : horizontal (%)", this.inp("art.x", "range", 'min="0" max="100"'))}${this.f("Vertical (%)", this.inp("art.y", "range", 'min="0" max="100"'))}${this.f("Taille (%)", this.inp("art.scale", "range", 'min="30" max="220"'))}</div>
       ${this.voyage(b)}</div>
-      <aside class="ge-side"><div class="ge-stagewrap"><div class="ge-stage"><section class="gw-main${b.img?.bg ? "" : " gen"}${b.kind === "limited" ? " lim" : ""}" style="--b1:${esc(b.color)};--b2:${esc(b.color2)};--bg:${bgOf(b)}">${bannerMainHTML(b, { ph: true })}</section><div class="gw-bar mock"><div class="l"><button>Détails</button><button>Historique</button><button>Boutique stellaire</button></div><div class="r"><button class="pull"><span class="c">${Number(b.cost?.x1) || 0}</span><b>Synthétiser ×1</b></button><button class="pull x10"><span class="c">${Number(b.cost?.x10) || 0}</span><b>Synthétiser ×10</b></button></div></div></div><div class="ge-stagehint"><i class="fa-solid fa-hand-pointer"></i> Glisse l'illustration, molette pour la taille.</div></div>
+      <aside class="ge-side"><div class="ge-stagewrap"><div class="ge-stage"><section class="gw-main${b.img?.bg ? "" : " gen"}${b.kind === "limited" ? " lim" : ""}" style="--b1:${esc(b.color)};--b2:${esc(b.color2)};--bg:${bgOf(b)}">${bannerMainHTML(b, { ph: true })}</section></div><div class="ge-stagehint"><i class="fa-solid fa-hand-pointer"></i> ${b.img?.art ? 'Glisse l’illustration et règle sa taille à la molette.' : 'Aperçu de la bannière'}</div></div>
         <div class="ge-pvs"><div><canvas class="ge-pv" data-pv="banner"></canvas><small>Planète et galaxie de la bannière</small></div><div><canvas class="ge-tv" data-tv="banner"></canvas><small>Train avec son habillage</small></div></div></aside></div>`;
   }
   /* planète, habillage du train et panneau « Destination » de la bannière */
@@ -78,7 +93,7 @@ export class EditorApp extends ApplicationV2 {
   }
   pool(b) {
     const P = poolOf(b); const types = catTypes(); const tot = Object.values(P).reduce((s, l) => s + l.length, 0);
-    const lst = (key, label, hint) => { const ids = get(b, key) || []; return `<div class="ids"><div class="h"><b>${label}</b><em>${hint}</em><button data-a="addIds" data-p="${key}"><i class="fa-solid fa-magnifying-glass"></i> Choisir dans le Catalogue</button>${ids.length ? `<button data-a="clrIds" data-p="${key}" class="ghost" title="Tout retirer"><i class="fa-solid fa-trash"></i></button>` : ""}</div><div class="chips">${ids.map(id => { const e = itemById(id); const p = e ? itemPic(e) : ""; return `<span class="chip" style="--rc:${rankColor(e?.rang)}">${p ? `<img src="${esc(p)}" alt="">` : ""}<b>${esc(e?.rang || "?")}</b>${esc(e?.n || id)}<i data-a="rmId" data-p="${key}" data-id="${esc(id)}" class="fa-solid fa-xmark"></i></span>`; }).join("") || '<span class="none">aucun</span>'}</div></div>`; };
+    const lst = (key, label, hint) => { const ids = get(b, key) || []; return `<div class="ids"><div class="h"><b>${label}</b><em>${hint}</em><button data-a="addIds" data-p="${key}"><i class="fa-solid fa-magnifying-glass"></i> Choisir dans le Catalogue</button>${ids.length ? `<button data-a="clrIds" data-p="${key}" class="ghost" title="Tout retirer"><i class="fa-solid fa-trash"></i></button>` : ""}</div><div class="chips">${ids.length > 60 ? `<span class="none">60 sur ${ids.length} · sélection complète dans le Catalogue</span>` : ""}${ids.slice(0, 60).map(id => { const e = itemById(id); const p = e ? itemPic(e) : ""; return `<span class="chip" style="--rc:${rankColor(e?.rang)}">${p ? `<img src="${esc(p)}" alt="">` : ""}<b>${esc(e?.rang || "?")}</b>${esc(e?.n || id)}<i data-a="rmId" data-p="${key}" data-id="${esc(id)}" class="fa-solid fa-xmark"></i></span>`; }).join("") || '<span class="none">aucun</span>'}</div></div>`; };
     return `<div class="counts">${rankList().slice().reverse().map(r => `<span style="--rc:${rankColor(r)}"><b>${r}</b>${(P[r] || []).length}</span>`).join("")}<span class="tot">${tot.toLocaleString("fr-FR")} lots</span></div>
       <h4>Tirés du Catalogue</h4><p class="hint">Sans aucun filtre et sans objet ajouté à la main, toute la boutique est dans la bannière.</p>
       <div class="fl"><span>Types</span><div class="checks">${types.map(t => `<label><input type="checkbox" data-arr="pool.types" value="${esc(t.id)}"${(b.pool.types || []).includes(t.id) ? " checked" : ""}>${esc(t.name)}</label>`).join("")}</div></div>
@@ -87,7 +102,7 @@ export class EditorApp extends ApplicationV2 {
       <div class="fl"><span>Mondes d'origine</span><div class="tchips">${catWorlds().map(w => `<a data-a="tog" data-p="pool.worlds" data-v="${esc(w.name)}" class="${this.arr(b, "pool.worlds").includes(w.name) ? "on" : ""}" style="--c:${esc(w.color || "#9fd2ff")}">${esc(w.name)}</a>`).join("") || '<em>aucun monde dans le Catalogue</em>'}</div><em>aucun = tous les mondes</em></div>
       <div class="fl gm-blocks"><span><i class="fa-solid fa-cubes"></i> Blocs de la Boutique</span><div class="tchips">${shopBlocks().map(k => `<a data-a="tog" data-p="pool.blocks" data-v="${esc(k.id)}" class="${this.arr(b, "pool.blocks").includes(k.id) ? "on" : ""}" style="--c:#a46bff"><i class="fa-solid fa-cube"></i> ${esc(k.name)} <small>${k.ids.length}</small></a>`).join("") || '<em>aucun bloc dans la Boutique</em>'}</div><em>tout le contenu des blocs cochés entre dans la bannière (et la suit s'il change)</em></div>
       ${lst("showcase", "Vitrine de la bannière", "objets du Catalogue montrés sur la page (6 au plus) et toujours dans la bannière")}${lst("featured", "À l'affiche", "objets « rate-up » : quand leur rang sort, ils ont plus de chances d'être choisis")}${lst("pool.include", "Ajoutés à la main", "toujours dans la bannière, sans être montrés")}${lst("pool.exclude", "Exclus", "jamais tirés")}
-      <div class="grid2">${this.f("Chance que l'objet du rang soit celui à l'affiche (%)", this.inp("featRate", "number", 'min="0" max="100"'))}${this.f("Garantie après un échec (comme le 50/50 de HSR)", this.inp("featGuarantee", "checkbox"))}</div>`;
+      <div class="grid2">${this.f("Chance que l'objet du rang soit celui à l'affiche (%)", this.inp("featRate", "number", 'min="0" max="100"'))}${this.f("Garantie après un échec", this.inp("featGuarantee", "checkbox"))}</div>`;
   }
   arr(b, p) { const v = get(b, p); return Array.isArray(v) ? v : String(v || "").split(",").map(x => x.trim()).filter(Boolean); }
   catPicker(b) {
@@ -137,9 +152,23 @@ export class EditorApp extends ApplicationV2 {
   }
   async saveUni(render = false) { clearTimeout(this._uT); this._uT = setTimeout(async () => { await game.settings.set(MOD, "universe", this.uni); }, 300); this.pvUpdate(); if (render) { this._keepScroll = true; this.render(); } }
   pvLook() { if (this.tab === "univ") { const u = this.uni || universe(); const p = u.planets.find(x => x.id === this.pvSel) || u.planets[0]; return { planet: p, galaxy: galaxyOf(p, u) }; } return lookFor(this.b); }
+  stopPreviews() {
+    this.previewOn = false;
+    this.previewSeq = (this.previewSeq || 0) + 1;
+    this.pv?.destroy(); this.pv = null;
+    this.tv?.destroy(); this.tv = null;
+  }
   async pvMount(c) {
-    const cv = c.querySelector("canvas.ge-pv"); if (!cv) { this.pv?.destroy(); this.pv = null; this.pvCv = null; } else if (!this.pv || this.pvCv !== cv) { this.pv?.destroy(); this.pv = null; this.pvCv = cv; const { PlanetPreview } = await import("./hyper3d.js"); if (this.pvCv === cv) this.pv = await PlanetPreview.create(cv, this.pvLook()); }
-    const tv = c.querySelector("canvas.ge-tv"); if (!tv) { this.tv?.destroy(); this.tv = null; this.tvCv = null; } else if (!this.tv || this.tvCv !== tv) { this.tv?.destroy(); this.tv = null; this.tvCv = tv; const { TrainPreview } = await import("./hyper3d.js"); if (this.tvCv !== tv) return; this.tv = await TrainPreview.create(tv, this.tvSkin()); if (!this.tv) tv.closest(".ge-tvwrap, .ge-pvs > div")?.classList.add("off"); }
+    const seq = this.previewSeq;
+    const { PlanetPreview, TrainPreview } = await import("./hyper3d.js");
+    for (const [key, Preview] of [["pv", PlanetPreview], ["tv", TrainPreview]]) {
+      const canvas = c.querySelector("canvas.ge-" + key);
+      if (seq !== this.previewSeq || !canvas?.isConnected) continue;
+      const preview = await Preview.create(canvas, key === "pv" ? this.pvLook() : this.tvSkin());
+      if (seq !== this.previewSeq || !canvas.isConnected) { preview?.destroy(); return; }
+      this[key] = preview;
+      if (!preview) ui.notifications.warn("Aperçu 3D indisponible sur cet appareil.");
+    }
   }
   pvUpdate() { this.pv?.set(this.pvLook()); this.tv?.set(this.tvSkin()); }
   /** habillage à montrer dans l'aperçu du train : celui de la bannière (onglet Apparence) ou celui du formulaire (Réglages) */
@@ -169,7 +198,31 @@ export class EditorApp extends ApplicationV2 {
     c.innerHTML = html; const body = c.querySelector(".ge-body"); if (body && (this._keepScroll || same)) body.scrollTop = this._scroll || 0; this._keepScroll = false; this._lastTab = this.tab; this._lastB = this.sel;
     c.querySelectorAll("details[data-t]").forEach(d => d.addEventListener("toggle", () => { (this.openT ||= new Set())[d.open ? "add" : "delete"](d.dataset.t); }));
     const cq = c.querySelector('[data-k="catQ"]'); if (cq) cq.addEventListener("input", foundry.utils.debounce(() => { this.catQ = cq.value; this._keepScroll = true; this.render().then(() => { const n = this.element.querySelector('[data-k="catQ"]'); n?.focus(); n?.setSelectionRange(n.value.length, n.value.length); }); }, 250));
-    this.bindStage(c); this.pvMount(c);
+    this._ro?.disconnect();
+    this.bindStage(c);
+    const previews = c.querySelectorAll("canvas.ge-pv, canvas.ge-tv");
+    this.stopPreviews();
+    if (previews.length) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "ge-preview-button";
+      button.textContent = "Afficher l’aperçu 3D";
+      const host = c.querySelector(".ge-pvs, .ge-tvwrap, .upv") || previews[0];
+      if (host.matches(".upv")) host.prepend(button); else host.before(button);
+      previews.forEach(node => node.hidden = true);
+      button.onclick = async () => {
+        if (this.previewOn) {
+          this.stopPreviews();
+          previews.forEach(node => node.hidden = true);
+          button.textContent = "Afficher l’aperçu 3D";
+          return;
+        }
+        this.previewOn = true;
+        button.textContent = "Masquer l’aperçu 3D";
+        previews.forEach(node => node.hidden = false);
+        try { await this.pvMount(c); } catch (e) { console.warn(MOD, e); ui.notifications.warn("Aperçu 3D indisponible."); }
+      };
+    }
     c.querySelectorAll("[data-u]").forEach(el => el.addEventListener(el.type === "color" || el.type === "range" || el.type === "text" ? "input" : "change", () => {
       const [k, i, f] = el.dataset.u.split("."); const L = this.uni[k === "g" ? "galaxies" : "planets"]; const o = L[Number(i)]; if (!o) return; let v = el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value;
       if (f === "preset") { const P = k === "g" ? GALAXY_PRESETS[v] : PLANET_PRESETS[v]; if (P) { const { label, name, ...rest } = P; Object.assign(o, rest); } o.preset = v; return this.saveUni(true); }
@@ -188,17 +241,32 @@ export class EditorApp extends ApplicationV2 {
     c.querySelectorAll("[data-fv],[data-fc]").forEach(el => el.addEventListener("change", async () => { const r = el.dataset.fv || el.dataset.fc; const t = foundry.utils.deepClone(setting("fragValues") || {}); const cur = t[r] || DEFAULT_FRAG[r]; t[r] = el.dataset.fv ? [cur[0], Number(el.value) || 0] : [el.value, cur[1]]; await game.settings.set(MOD, "fragValues", t); }));
   }
   touch(soft) { this.dirty = true; if (soft) { clearTimeout(this._rpT); this._rpT = setTimeout(() => this.refreshPreview(), 90); const h = this.element.querySelector(".ge-foot .hint"); if (h) h.textContent = "Modifications non enregistrées"; const sv = this.element.querySelector('[data-a="save"]'); if (sv) sv.disabled = false; return; } this._keepScroll = true; this.render(); }
-  refreshPreview() { const st = this.element?.querySelector(".ge-stage"); const b = this.b; if (!st || !b) return; const m = st.querySelector(".gw-main"); m.className = `gw-main${b.img?.bg ? "" : " gen"}${b.kind === "limited" ? " lim" : ""}`; m.style.setProperty("--b1", b.color); m.style.setProperty("--b2", b.color2); m.style.setProperty("--bg", bgOf(b)); m.innerHTML = bannerMainHTML(b, { ph: true }); this.bindDrag(st); fitText(m.querySelector(".gw-card h2"), { max: 30, min: 16, lines: 3 }); }
+  refreshPreview() { const st = this.element?.querySelector(".ge-stage"); const b = this.b; if (!st || !b) return; const m = st.querySelector(".gw-main"); m.className = `gw-main${b.img?.bg ? "" : " gen"}${b.kind === "limited" ? " lim" : ""}`; m.style.setProperty("--b1", b.color); m.style.setProperty("--b2", b.color2); m.style.setProperty("--bg", bgOf(b)); m.innerHTML = bannerMainHTML(b, { ph: true }); this.bindDrag(st); }
   bindStage(c) { const wrap = c.querySelector(".ge-stagewrap"), st = c.querySelector(".ge-stage"); if (!wrap || !st) return; const W = 1070, H = 730;
     const fit = () => { const k = Math.min(1, Math.max(10, wrap.clientWidth - 2) / W); st.style.transform = `scale(${k})`; st.style.marginLeft = "0px"; wrap.style.height = (H * k) + 30 + "px"; this._k = k; }; fit(); this._ro?.disconnect(); this._ro = new ResizeObserver(fit); this._ro.observe(wrap);
-    this.bindDrag(st); requestAnimationFrame(() => fitText(st.querySelector(".gw-card h2"), { max: 30, min: 16, lines: 3 })); }
+    this.bindDrag(st); }
   bindDrag(st) { const el = st.querySelector('[data-drag="art"]'); if (!el) return; const b = this.b; const W = 1070, H = 730;
     const sync = () => { el.style.left = b.art.x + "%"; el.style.top = b.art.y + "%"; el.style.setProperty("--sc", b.art.scale / 100); for (const k of ["x", "y", "scale"]) { const i = this.element.querySelector(`[data-p="art.${k}"]`); if (i) i.value = b.art[k]; } this.dirty = true; const sv = this.element.querySelector('[data-a="save"]'); if (sv) sv.disabled = false; };
     el.addEventListener("pointerdown", ev => { ev.preventDefault(); el.setPointerCapture(ev.pointerId); el.classList.add("drag"); const x0 = ev.clientX, y0 = ev.clientY, ax = Number(b.art.x), ay = Number(b.art.y), k = this._k || 1;
       const mv = e => { b.art.x = Math.round(Math.max(0, Math.min(100, ax + (e.clientX - x0) / k / W * 100))); b.art.y = Math.round(Math.max(0, Math.min(100, ay + (e.clientY - y0) / k / H * 100))); sync(); };
       const up = () => { el.classList.remove("drag"); el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); }; el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); });
     el.addEventListener("wheel", ev => { ev.preventDefault(); b.art.scale = Math.max(30, Math.min(220, Number(b.art.scale) + (ev.deltaY < 0 ? 4 : -4))); sync(); }, { passive: false }); }
-  async _onClose(o) { this._ro?.disconnect(); this.pv?.destroy(); this.pv = null; this.tv?.destroy(); this.tv = null; }
+  async close(options = {}) {
+    if (this.dirty && this.rendered) {
+      const keep = await DialogV2.wait({
+        window: { title: "Modifications des bannières" }, classes: ["gm-app", "gm-dialog"],
+        content: "<p>Enregistrer les modifications avant de fermer l’éditeur ?</p>",
+        buttons: [{ action: "save", label: "Enregistrer", default: true }, { action: "discard", label: "Abandonner" },
+          { action: "back", label: "Retour" }], rejectClose: false
+      });
+      if (keep !== "discard" && (keep !== "save" || !await this.saveBanners())) return this;
+    }
+    return super.close(options);
+  }
+  async _onClose() {
+    this._ro?.disconnect(); this.stopPreviews();
+    clearTimeout(this._rpT);
+  }
   async act(a, el) {
     if (a === "cuOpen") return game.modules.get("last-horizon-catalogue")?.api?.admin?.("opts");
     if (a === "tcReset") { await game.settings.set(MOD, "tramColors", { ...TRAM_COLOR_DEFAULTS, mode: tramColors().mode }); this._keepScroll = true; return this.render(); }
@@ -219,8 +287,8 @@ export class EditorApp extends ApplicationV2 {
     if (a === "dup") { const src = this.list.find(x => x.id === id); const nb = newBanner({ ...foundry.utils.deepClone(src), id: uid(), name: src.name + " (copie)" }); this.list.splice(this.list.indexOf(src) + 1, 0, nb); this.sel = nb.id; return this.touch(); }
     if (a === "up") { const i = this.list.findIndex(x => x.id === id); if (i > 0) [this.list[i - 1], this.list[i]] = [this.list[i], this.list[i - 1]]; return this.touch(); }
     if (a === "del") { const x = this.list.find(y => y.id === id); const ok = await DialogV2.confirm({ window: { title: "Supprimer la bannière" }, content: `<p>Supprimer « ${esc(x.name)} » ?</p>`, classes: ["gm-app", "gm-dialog"] }); if (!ok) return; this.list = this.list.filter(y => y !== x); if (this.sel === id) this.sel = this.list[0]?.id || null; return this.touch(); }
-    if (a === "save") { await game.settings.set(MOD, "banners", this.list); this.dirty = false; ui.notifications.info("Bannières enregistrées."); return this.render(); }
-    if (a === "open") { if (this.dirty) await game.settings.set(MOD, "banners", this.list); this.dirty = false; this.render(); return (await import("./warp.js")).WarpApp.open({ banner: this.sel }); }
+    if (a === "save") { if (!await this.saveBanners()) return; ui.notifications.info("Bannières enregistrées."); return this.render(); }
+    if (a === "open") { if (!await this.saveBanners()) return; this.render(); return (await import("./warp.js")).WarpApp.open({ banner: this.sel }); }
     if (a === "pick") { const p = el.dataset.p; new (FP())({ type: "image", current: get(b, p) || "", callback: path => { foundry.utils.setProperty(b, p, path); this.touch(); } }).render(true); return; }
     if (a === "clr") { foundry.utils.setProperty(b, el.dataset.p, ""); return this.touch(); }
     if (a === "addIds") { const p = el.dataset.p; const ids = await catSearch({ title: { showcase: "Vitrine de la bannière", featured: "Objets à l'affiche", "pool.include": "Objets ajoutés à la bannière", "pool.exclude": "Objets exclus" }[p] || "Choisir dans le Catalogue", selected: get(b, p) || [] }); if (!ids) return; foundry.utils.setProperty(b, p, ids); return this.touch(); }

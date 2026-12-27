@@ -27,10 +27,10 @@ export async function runDiag() {
     for (const [p, n] of [["snd/", "Sons"], ["vid/", "Vidéos"], ["img/", "Images"], ["3d/", "3D (tram, train, planète, éclairage)"]]) { const m = grp(p); add(m ? (m === tot(p) ? KO : WARN) : OK, n, m ? `${m} manquant(s) : ${miss.filter(x => x.startsWith(p)).slice(0, 8).map(esc).join(", ")}${m > 8 ? "…" : ""}` : `${tot(p)} / ${tot(p)}`); }
   }
   /* 3D */
-  const on3d = setting("anim3d") !== false; let gl2 = false; try { gl2 = !!document.createElement("canvas").getContext("webgl2"); } catch (e) {}
-  let three = false; if (gl2) { try { await (await import("./hyper3d.js")).loadThree(); three = true; } catch (e) {} }
+  const on3d = setting("anim3d") !== false; let gl2 = false; try { gl2 = !!document.createElement("canvas").getContext("webgl2"); } catch (e) { console.debug("gacha-manhwa", e); }
+  let three = false; if (gl2) { try { await (await import("./hyper3d.js")).loadThree(); three = true; } catch (e) { console.debug("gacha-manhwa", e); } }
   add(!on3d ? WARN : gl2 && three ? OK : KO, "Animation 3D", !on3d ? "désactivée dans les réglages (version 2D)" : !gl2 ? "WebGL 2 indisponible : la version 2D sera jouée (accélération matérielle du navigateur ?)" : three ? "WebGL 2 et three.js prêts" : "three.js n'a pas pu se charger");
-  if (on3d && gl2 && three) { const tOn = setting("tram3d") !== false; let ok = false, t0 = performance.now(); if (tOn) { try { ok = !!(await (await import("./hyper3d.js")).loadTram()); } catch (e) {} }
+  if (on3d && gl2 && three) { const tOn = setting("tram3d") !== false; let ok = false, t0 = performance.now(); if (tOn) { try { ok = !!(await (await import("./hyper3d.js")).loadTram()); } catch (e) { console.debug("gacha-manhwa", e); } }
     add(!tOn ? WARN : ok ? OK : WARN, "Tram 3D", !tOn ? "désactivé dans les réglages (train dessiné)" : ok ? `chargé (${Math.round(performance.now() - t0)} ms)` : "introuvable dans le pack (3d/tram.glb) : le train de repli est utilisé"); }
   /* son */
   const c = ac(); const buf = c ? await load("flip") : null; const m = game.settings.get(MOD, "muted");

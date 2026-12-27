@@ -547,7 +547,7 @@ export class Hyper3D {
 
   start(t0p) { this.t0p = t0p; this.on = true; const loop = now => { if (!this.on) return; try { this.frame(now); } catch (e) { console.error(MOD, e); this.on = false; return; } this.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop); }
   stop() { this.on = false; cancelAnimationFrame(this.raf); }
-  destroy() { this.stop(); removeEventListener("resize", this._r); for (const d of this.disp) { try { d.dispose(); } catch (e) {} } try { this.bloom?.dispose?.(); this.comp?.dispose?.(); this.env?.dispose(); this.r.renderLists?.dispose?.(); this.r.dispose(); this.r.forceContextLoss(); } catch (e) {} this.disp = []; }
+  destroy() { this.stop(); removeEventListener("resize", this._r); for (const d of this.disp) { try { d.dispose(); } catch (e) { console.debug("gacha-manhwa", e); } } try { this.bloom?.dispose?.(); this.comp?.dispose?.(); this.env?.dispose(); this.r.renderLists?.dispose?.(); this.r.dispose(); this.r.forceContextLoss(); } catch (e) { console.debug("gacha-manhwa", e); } this.disp = []; }
 
   frame(now, render = true) {
     const T = this.T, rt = now - this.t0p, t = this.map ? warpT(this.map, rt) : rt; const dt = this.last == null ? 16 : Math.min(50, now - this.last); this.last = now; if (rt < 0) { if (render) this.comp.render(); return; }
@@ -667,7 +667,7 @@ export class PlanetPreview {
     this.planet = new T.Group(); this.planet.rotation.z = -0.25; this.planet.add(buildPlanetGroup(kit, p, this.lightU, { ice, img })); this.planet.position.set(110, -30, -880); this.scene.add(this.planet); this.render();
   }
   frame(t) { if (this.planet) this.planet.rotation.y = t * 0.00012; this.lightU.uT.value = t * 20; if (this.skyU) this.skyU.uShift.value = t * 0.000004; this.r.render(this.scene, this.cam); }
-  destroy() { this.on = false; cancelAnimationFrame(this._q); this._ro?.disconnect(); for (const d of this.disp) { try { d.dispose(); } catch (e) {} } try { this.r.dispose(); this.r.forceContextLoss(); } catch (e) {} }
+  destroy() { this.on = false; cancelAnimationFrame(this._q); this._ro?.disconnect(); for (const d of this.disp) { try { d.dispose(); } catch (e) { console.debug("gacha-manhwa", e); } } try { this.r.dispose(); this.r.forceContextLoss(); } catch (e) { console.debug("gacha-manhwa", e); } }
 }
 
 /* ── aperçu de l'éditeur : le tram avec sa livrée (image fixe, rendue à chaque changement de couleur) ── */
@@ -687,10 +687,10 @@ export class TrainPreview {
     this.size(); this._ro = new ResizeObserver(() => this.size()); this._ro.observe(cv); this.set(skin);
   }
   size() { const w = Math.max(10, this.cv.clientWidth), h = Math.max(10, this.cv.clientHeight); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.render(); }
-  set(skin) { const T = this.T; for (const d of this.own) { try { d.dispose(); } catch (e) {} } this.own = [];
+  set(skin) { const T = this.T; for (const d of this.own) { try { d.dispose(); } catch (e) { console.debug("gacha-manhwa", e); } } this.own = [];
     dressTram(T, this.model, skin || {}, this.env || null, this.own);
     this.trimG.clear(); addTramTrim(T, this.trimG, skin || {}, { x0: -14.3, x1: 0.3, yBelt: 0.0, yRoof: 1.976, z: 1.215 }, this.own);
     this.render(); }
   render() { if (!this._q) this._q = requestAnimationFrame(() => { this._q = null; this.r.render(this.scene, this.cam); }); }
-  destroy() { cancelAnimationFrame(this._q); this._ro?.disconnect(); for (const d of [...this.disp, ...this.own]) { try { d.dispose(); } catch (e) {} } try { this.r.dispose(); this.r.forceContextLoss(); } catch (e) {} }
+  destroy() { cancelAnimationFrame(this._q); this._ro?.disconnect(); for (const d of [...this.disp, ...this.own]) { try { d.dispose(); } catch (e) { console.debug("gacha-manhwa", e); } } try { this.r.dispose(); this.r.forceContextLoss(); } catch (e) { console.debug("gacha-manhwa", e); } }
 }

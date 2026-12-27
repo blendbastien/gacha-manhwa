@@ -1,194 +1,526 @@
-/* Gacha Manhwa — fenêtre d'invocation (page des bannières façon HSR), détails, historique, invitation à regarder. */
-import { MOD, CAT, esc, absUrl, gi, setting, asset, banners, bannerById, bannerLive, timeLeft, poolOf, rankList, rankColor, tierOf, goldOf, walletOf, fragName, fmt, fmtS, myCharacters, itemById, catIconPath, prefetchVideos, TICKETS, itemPic, pityRank } from "./data.js";
-import { gmDo, effectiveRates, ticketPulls, onBroadcast } from "./engine.js";
+/* Appel des Étoiles — une fenêtre, une bannière active et un seul paiement à la fois. */
+import {
+  MOD, CAT, esc, absUrl, gi, setting, banners, bannerById, bannerLive, timeLeft, poolOf, rankList,
+  rankColor, goldOf, walletOf, fragName, fmt, fmtS, myCharacters, itemById, catIconPath, TICKETS,
+  itemPic, pityRank, catDB, catApi, ensureVisuals, worldEvent
+} from "./data.js";
+import { gmDo, effectiveRates, ticketPulls, ticketCount, canPayTickets, onBroadcast } from "./engine.js";
 import { Scene } from "./scene.js";
 import { Lobby } from "./lobby.js";
-import { Voice, warm, load, playOnce as _playOnce, volPop } from "./audio.js";
+import { Voice, load, playOnce, volPop, closeVolume } from "./audio.js";
+export { playOnce };
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
+const percent = n => Number(n || 0).toLocaleString("fr-FR", { maximumFractionDigits: 5 }) + " %";
+export const badge = (r, cls = "") => `<span class="gm-badge ${cls}" style="--rc:${esc(rankColor(r))}"><b>${esc(r)}</b></span>`;
+const icon = name => `<i class="fa-solid fa-${name}" aria-hidden="true"></i>`;
+const frIcon = c => `<i class="fr ${esc(c)}"></i>`;
+const cssImage = url => `url('${esc(absUrl(url).replaceAll("'", "%27"))}')`;
+const defaultArt = (b, small) => `modules/${MOD}/assets/${b.kind === "limited" ? "souverain" : "createur"}${small ? "-mini" : ""}.webp`;
+export const bgOf = b => b.img?.bg ? cssImage(b.img.bg) : b.img?.art ? "none" : cssImage(defaultArt(b, false));
+export const thumbOf = b => cssImage(b.img?.thumb || b.img?.bg || b.img?.art || defaultArt(b, true));
+const subOf = b => b.sub === "Exemple : remplace les images et les objets à l'affiche" ? "" : b.sub;
+const stateOf = (b, actor) => actor?.flags?.[MOD]?.pity?.[b.group || b.id] || {};
+const eligible = (b, pool) => rankList().filter(r => pool[r]?.length && Number(b.rates?.[r]) > 0);
+function minimum(rank, ranks) {
+  const all = rankList();
+  return ranks.find(r => all.indexOf(r) >= all.indexOf(rank)) || ranks.at(-1);
+}
 
-export const badge = (r, cls = "") => `<span class="gm-badge ${cls}" style="--rc:${rankColor(r)}"><svg viewBox="0 0 40 40"><polygon points="20,2 36,11 36,29 20,38 4,29 4,11"/></svg><b>${esc(r)}</b></span>`;
-const frIcon = c => `<i class="fr ${c}"></i>`;
-export const bgOf = b => b.img?.bg ? `url('${esc(absUrl(b.img.bg))}')` : "none";
-export const thumbOf = b => { if (b.img?.thumb) return `url('${esc(absUrl(b.img.thumb))}')`; if (b.img?.bg) return bgOf(b); if (b.img?.art) return `url('${esc(absUrl(b.img.art))}')`; const p = (b.showcase || []).concat(b.featured || []).map(id => itemPic(itemById(id))).find(Boolean); return p ? `url('${esc(p)}')` : "none"; };
-export const playOnce = _playOnce;
-
-/** réduit la police d'un titre jusqu'à ce qu'il tienne dans sa boîte (lignes max) */
-export function fitText(el, { max = 30, min = 15, lines = 3 } = {}) { if (!el) return; let fs = max; el.style.fontSize = fs + "px"; const lh = () => parseFloat(getComputedStyle(el).lineHeight) || fs * 1.1; let guard = 30; while (guard-- > 0 && fs > min && (el.scrollHeight > lh() * lines + 2 || el.scrollWidth > el.clientWidth + 1)) { fs -= 1; el.style.fontSize = fs + "px"; } }
-
-/** jauge de garantie (pitié) : tirages faits / garantie, avec la zone où la chance monte */
-function pityGauge(b, st) { const hard = Number(b.pity.hard) || 90, soft = Math.min(hard, Number(b.pity.soft) || hard), n = Math.min(hard, Number(st.n) || 0), left = Math.max(0, hard - n), hot = n + 1 >= soft; const rk = pityRank(b);
-  return `<div class="gw-pity${hot ? " hot" : ""}" title="Tirages depuis le dernier objet de rang ${esc(rk)} ou mieux. À partir du ${soft}e la chance augmente ; au ${hard}e il est garanti."><div class="lb"><i class="fa-solid fa-hourglass-half"></i><span>Garantie ${esc(rk)}</span><b>${n}<em>/${hard}</em></b><small>${left ? `encore ${left}` : "garanti"}</small></div><div class="bar"><s style="left:${(soft - 1) / hard * 100}%"></s><i style="width:${n / hard * 100}%"></i></div></div>`; }
-/** objets montrés sur la bannière : la vitrine choisie dans l'éditeur, sinon ceux à l'affiche, sinon les meilleurs objets réellement tirables */
-export function showcaseOf(b, max = 6) {
-  const ids = [...(b.showcase || []), ...(b.featured || [])]; const seen = new Set(); const out = [];
-  for (const id of ids) { if (seen.has(id)) continue; seen.add(id); const e = itemById(id); if (e) out.push(e); if (out.length >= max) return out; }
+/** La vitrine est bornée, même pour les bannières qui contiennent toute la Boutique. */
+export function showcaseOf(b, max = 6, pool = poolOf(b)) {
+  const out = [], seen = new Set(), ranks = eligible(b, pool);
+  const candidates = (b.showcase?.length || 0) + (b.featured?.length || 0);
+  const available = candidates > 16 ? new Set(ranks.flatMap(r => pool[r])) : null;
+  for (const list of [b.showcase, b.featured]) {
+    for (const id of list || []) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const e = itemById(id);
+      if (e && (available ? available.has(e) : ranks.includes(e.rang) && pool[e.rang].includes(e))) out.push(e);
+      if (out.length >= max) return out;
+    }
+  }
   if (out.length) return out;
-  const pool = poolOf(b); const L = rankList(); const tops = L.slice().reverse().filter(r => (Number(b.rates?.[r]) || 0) > 0 && (pool[r] || []).length);
-  for (const r of tops) { const list = (pool[r] || []).slice().sort((x, y) => (itemPic(y) ? 1 : 0) - (itemPic(x) ? 1 : 0)); for (const e of list) { out.push(e); if (out.length >= max) return out; } }
+  // Sans vitrine MJ, présenter plusieurs familles et plusieurs niveaux de rareté.
+  const families = new Set(), extra = [];
+  for (const rank of ranks.reverse()) {
+    let count = 0;
+    for (const item of pool[rank]) {
+      const key = item.t + "|" + item.cat;
+      if (count < 2 && !families.has(key)) {
+        families.add(key); out.push(item); count++;
+        if (out.length >= max) return out;
+      } else if (extra.length < max) extra.push(item);
+      if (count === 2 && extra.length >= max) break;
+    }
+  }
+  out.push(...extra.slice(0, max - out.length));
   return out;
 }
-const miniCard = (e, i) => { const p = itemPic(e); return `<div class="gw-mc${i === 0 ? " on" : ""}" style="--rc:${rankColor(e.rang)}" title="${esc(e.n)} · rang ${esc(e.rang)}${e.rar ? " · " + esc(e.rar) : ""}">${p ? `<img src="${esc(p)}" alt="">` : `<i class="ico" style="--ico:url('${esc(catIconPath(e))}')"></i>`}${badge(e.rang, "sm")}<span>${esc(e.n)}</span></div>`; };
-/** taux affichés sur la bannière (rangs qui peuvent sortir) */
-function ratesLine(b) { const L = rankList().slice().reverse().filter(r => (Number(b.rates?.[r]) || 0) > 0); if (!L.length) return "";
-  return `<div class="gw-rates">${L.map(r => `<span style="--rc:${rankColor(r)}"><b>${esc(r)}</b>${(Number(b.rates[r]) || 0).toLocaleString("fr-FR", { maximumFractionDigits: 3 })} %</span>`).join("")}</div>`; }
-/** contenu de la zone principale d'une bannière (page d'invocation et aperçu de l'éditeur) ; ph = repères des emplacements vides */
-export function bannerMainHTML(b, { actor = null, ph = false } = {}) {
-  const live = bannerLive(b); const feats = (b.featured || []).map(itemById).filter(Boolean); const top1 = feats[0] || itemById((b.showcase || [])[0]);
-  const st = actor?.flags?.[MOD]?.pity?.[b.group || b.id] || {}; const pityLeft = b.pity?.on ? Math.max(0, (Number(b.pity.hard) || 90) - (Number(st.n) || 0)) : null;
-  const ax = Number(b.art?.x ?? 62), ay = Number(b.art?.y ?? 50), asc = (Number(b.art?.scale) || 100) / 100;
-  const art = b.img?.art ? `<img class="gw-art" data-drag="art" src="${esc(b.img.art)}" style="left:${ax}%;top:${ay}%;--sc:${asc}" draggable="false">`
-    : ph ? `<div class="gw-ph art" data-drag="art" style="left:${ax}%;top:${ay}%;--sc:${asc}"><b>ILLUSTRATION</b><small>personnage ou objet · PNG détouré<br>glisse-moi · molette = taille</small></div>`
-    : (top1 ? `<div class="gw-art gen" style="--rc:${rankColor(top1.rang)};left:${ax}%;top:${ay}%;--sc:${asc}">${itemPic(top1) ? `<img class="pic" src="${esc(itemPic(top1))}" alt="">` : `<i class="ico" style="--ico:url('${esc(catIconPath(top1))}')"></i>`}</div>` : "");
-  return `<div class="gw-bg"></div>${!b.img?.bg && ph ? `<div class="gw-ph bg"><b>FOND</b><small>image paysage 16:9 · 1920 × 1080 conseillé</small></div>` : ""}${art}<div class="gw-veil"></div>
-    ${b.img?.logo ? `<img class="gw-logo" src="${esc(b.img.logo)}">` : ph ? `<div class="gw-ph logo"><b>LOGO</b><small>titre graphique · PNG</small></div>` : ""}
-    <div class="gw-card"><span class="tag${b.kind === "limited" ? " lim" : ""}"><b>${esc(b.tag || (b.kind === "limited" ? "Synthèse limitée" : "Synthèse permanente"))}</b></span><h2 class="fit">${esc(b.name)}</h2><p class="sub">${esc(b.sub || (b.end ? "Disponible pour une durée limitée" : "Disponible en permanence"))}</p>
-      ${(() => { const sc = showcaseOf(b); const pr = b.pity?.on ? `<div class="gw-guar"><i class="fa-solid fa-shield-halved"></i> Rang <b style="color:${rankColor(pityRank(b))}">${esc(pityRank(b))}</b> ou mieux garanti au ${Number(b.pity.hard) || 90}<sup>e</sup> tirage${pityLeft != null && actor ? ` · encore <b>${pityLeft}</b>` : ""}</div>` : "";
-        return `${sc.length ? `<h5 class="gw-sh">À gagner</h5><div class="gw-show n${Math.min(6, sc.length)}">${sc.map(miniCard).join("")}</div>` : `<p class="nofeat">${esc(b.lore || "Tous les objets de la bannière peuvent apparaître.")}</p>`}${ratesLine(b)}${pr}`; })()}</div>
-    ${top1 ? `<div class="gw-label"><span class="nm">${esc(top1.n)}</span><span class="rk">${badge(top1.rang)}<em>${esc(top1.rar || "")}</em></span></div>` : ""}
-    <div class="gw-info">${b.g10?.on ? `<span><i class="fa-solid fa-shield-halved"></i> Tous les 10 tirages : un objet de rang <b>${esc(b.g10.min)}</b> ou mieux est garanti</span>` : ""}${pityLeft != null ? pityGauge(b, st) : ""}${b.featured?.length && b.featGuarantee ? (st.g ? `<span class="ff won" title="Le dernier objet de haut rang n'était pas à l'affiche : le prochain le sera."><i class="fa-solid fa-star"></i> 50/50 : <b>prochain haut rang garanti à l'affiche</b></span>` : `<span class="ff" title="Au prochain objet de rang S ou mieux : ${Number(b.featRate) || 50} % de chance qu'il soit à l'affiche. Perdu, le suivant est garanti."><i class="fa-solid fa-scale-balanced"></i> 50/50 : <b>en jeu</b></span>`) : ""}${!live && !ph ? `<span class="off"><i class="fa-solid fa-eye-slash"></i> Fermée aux joueurs (visible par le MJ)</span>` : ""}</div>
-    ${b.end ? `<div class="gw-count"><i class="fa-regular fa-clock"></i>${esc(timeLeft(b))}</div>` : ""}`;
+function picture(e) {
+  const pic = itemPic(e);
+  if (pic) return `<img src="${esc(pic)}" alt="" decoding="async">`;
+  if (e.cosm) return icon("wand-magic-sparkles");
+  return `<i class="ico" style="--ico:${cssImage(catIconPath(e))}"></i>`;
+}
+function guarantees(b, actor, ranks) {
+  if (!ranks.length) return "";
+  const st = stateOf(b, actor), marks = [];
+  if (b.pity?.on) {
+    const cap = Math.max(1, Number(b.pity.hard) || 90);
+    const n = Math.min(cap, Math.max(0, Number(st.n) || 0));
+    marks.push(`<div class="gw-gauge"><span>${icon("shield-halved")} Garantie ${esc(minimum(pityRank(b), ranks))} ou mieux</span><b>${n} / ${cap}</b><progress max="${cap}" value="${n}"></progress></div>`);
+  }
+  if (b.g10?.on) marks.push(`<span>Rang ${esc(minimum(b.g10.min || "B", ranks))} ou mieux en ${Math.max(1, 10 - (Number(st.n10) || 0))} tirage(s) au plus</span>`);
+  if (st.g && b.featGuarantee && b.featured?.length) marks.push("<span>Prochain rang concerné garanti à l’affiche</span>");
+  return marks.length ? `<div class="gw-guarantees">${marks.join("")}</div>` : "";
+}
+export function bannerMainHTML(b, { actor = null, ph = false, pool = poolOf(b) } = {}) {
+  const ranks = eligible(b, pool), items = showcaseOf(b, 6, pool);
+  const x = Number(b.art?.x ?? 62), y = Number(b.art?.y ?? 50), k = Number(b.art?.scale || 100) / 100;
+  const tag = b.tag || (b.kind === "limited" ? "Synthèse limitée" : "Synthèse permanente");
+  const sub = subOf(b) || b.lore;
+  const art = b.img?.art ? `<img class="gw-art" data-drag="art" src="${esc(absUrl(b.img.art))}" alt="" style="left:${x}%;top:${y}%;--sc:${k}" draggable="false">` : "";
+  const logo = b.img?.logo ? `<img class="gw-logo" src="${esc(absUrl(b.img.logo))}" alt="">` : "";
+  const preview = items.map(e => `<button type="button" class="gw-slot" data-a="prize" data-id="${esc(e.id)}" style="--rc:${esc(rankColor(e.rang))}" title="${esc(e.n)} · Rang ${esc(e.rang)}" aria-label="Voir ${esc(e.n)}">
+    ${picture(e)}<b>${esc(e.rang)}</b></button>`).join("");
+  return `<div class="gw-bg"></div>${art}<div class="gw-veil"></div>${logo}
+    <div class="gw-card">
+      <div class="gw-titleblock">
+        <div class="gw-tag">${esc(tag)}${!bannerLive(b) ? "<strong>Fermée</strong>" : ""}</div>
+        <h2 title="${esc(b.name)}">${esc(b.name)}</h2>
+        ${sub ? `<p title="${esc(sub)}">${esc(sub)}</p>` : ""}
+        ${b.end ? `<span class="gw-time">${icon("clock")} ${esc(timeLeft(b))}</span>` : ""}
+      </div>
+      <div class="gw-loot">
+        ${guarantees(b, actor, ranks)}
+        ${items.length ? `<h3>${b.showcase?.length ? "Sélection" : b.featured?.length ? "À l’affiche" : "Aperçu des lots"}</h3>
+        <div class="gw-row">${preview}</div>` : `<p class="gw-unavailable">${catDB() ? "Aucun lot disponible avec ces taux." : "Le Catalogue est indisponible."}</p>`}
+        ${ph ? "" : `<button type="button" data-a="details">${icon("circle-info")} Taux et détails ${icon("chevron-right")}</button>`}
+      </div>
+    </div>`;
+}
+const emblem = `<svg class="gw-sigil" aria-hidden="true" viewBox="0 0 56 56" fill="none" stroke="currentColor">
+  <circle cx="28" cy="28" r="18"/><path d="M28 0L32 23L52 28L32 32L28 56L24 32L4 28L24 23Z" fill="currentColor" stroke="none"/>
+  <path d="M11 11L45 45M11 45L45 11M4 23A25 25 0 0 1 23 4M33 52A25 25 0 0 0 52 33"/>
+  <path d="M28 21L31 28L28 35L25 28Z" fill="#071126" stroke="none"/></svg>`;
+function header(actors, actor, b) {
+  const who = actors.length > 1 ? `<select data-k="actor" aria-label="Personnage">${actors.map(a => `<option value="${esc(a.id)}"${a === actor ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`
+    : `<span class="gw-who">${esc(actor?.name || "Aucun personnage")}</span>`;
+  const wallet = walletOf(actor);
+  const balance = (label, glyph, amount, cls) => `<span class="gw-money ${cls}" title="${esc(label)} · ${fmt(amount)}" aria-label="${esc(label)} ${fmt(amount)}">${glyph}${fmtS(amount)}</span>`;
+  return `<header class="gw-top"><div class="gw-brand">${emblem}<b>Appel des Étoiles</b></div>
+    <div class="gw-wallet">${who}
+    ${actor ? balance("Gold", icon("coins"), goldOf(actor), "gold")
+        + (b?.tickets?.length ? balance("Tirages en tickets", icon("ticket"), ticketPulls(actor, b), "tickets") : "")
+        + balance(fragName("stellar"), frIcon("stellar"), wallet.stellar, "frags")
+        + balance(fragName("astral"), frIcon("astral"), wallet.astral, "frags") : ""}</div>
+    <div class="gw-controls">${game.user.isGM ? `<button data-a="edit" title="Éditeur de bannières">${icon("pen-ruler")}<span>Éditer</span></button>
+      <button data-a="gmtools" title="Offrir des tirages ou imposer un résultat">${icon("crown")}<span>MJ</span></button>` : ""}
+      <button data-a="prefs" title="Révélation et spectateurs" aria-label="Révélation et spectateurs">${icon("sliders")}</button>
+      <button data-a="vol" title="Volume" aria-label="Volume">${icon("volume-high")}</button></div></header>`;
+}
+function navigation(list, sel) {
+  const thumbs = list.map(x => `<button data-a="sel" data-id="${esc(x.id)}" aria-pressed="${x.id === sel}" style="--img:${thumbOf(x)};--tint:${esc(x.color2)}">
+    <small>${!bannerLive(x) ? "Fermée" : x.kind === "limited" ? "Limitée" : "Permanente"}</small>
+    <b>${esc(x.name)}</b></button>`).join("");
+  return `<aside class="gw-list"><h3>Bannières</h3><div class="gw-thumbs">${thumbs}</div>
+    <nav>${game.user.isGM ? `<button data-a="demo" title="Tester sans dépenser">${icon("clapperboard")}<span>Simulation</span></button>` : ""}
+      <button data-a="history" title="Historique">${icon("clock-rotate-left")}<span>Historique</span></button>
+      <button data-a="shop" title="Boutique stellaire">${icon("store")}<span>Boutique stellaire</span></button></nav>
+    </aside>`;
+}
+const costOf = (b, n) => Number(n === 10 ? b.cost?.x10 : b.cost?.x1) || 0;
+function payment(b, actor, pay, ready, busy) {
+  const tickets = Boolean(b.tickets?.length), useTickets = tickets && pay === "ticket";
+  const reason = !actor ? "Aucun personnage" : !ready ? "Aucun lot disponible" : busy ? "Synthèse en cours…" : "";
+  const button = n => {
+    const cost = costOf(b, n), spend = actor && useTickets ? ticketCount(actor, b, n) : null;
+    const problem = reason || (useTickets
+      ? spend !== null ? "" : "Tickets incompatibles ou insuffisants"
+      : goldOf(actor) >= cost ? "" : "Gold insuffisant");
+    return `<button class="gw-pull" data-a="pull" data-n="${n}" data-cost="${cost}" title="${problem || `Synthétiser ×${n}`}"${problem ? " disabled" : ""}>
+      <strong>Synthétiser <b>×${n}</b></strong><small>${useTickets ? `${icon("ticket")} ${spend === null ? "Indisponible" : `${spend} ticket${spend > 1 ? "s" : ""}`}` : cost ? `${icon("coins")} ${fmt(cost)} Gold` : "Gratuit"}</small></button>`;
+  };
+  return `<div class="gw-pay"><small>${reason || "Paiement"}</small><div>
+    <button data-a="pay" data-v="gold" aria-pressed="${!useTickets}">${icon("coins")} Gold</button>
+    ${tickets ? `<button data-a="pay" data-v="ticket" aria-pressed="${useTickets}">${icon("ticket")} Tickets</button>` : ""}</div></div>
+    <div class="gw-actions">${button(1)}${button(10)}</div>`;
 }
 
 /* musique d'ambiance de la page (Website BGM) */
-const BGM = { v: new Voice(), on: false, start() { if (this.on) return; this.on = true; this.v.startMusic("bgm", 0.45, { fadeIn: 1.2 }); }, stop() { this.on = false; this.v.stopMusic(0.8); }, duck(d) { if (!this.on) { if (!d && WarpApp.instance?.rendered) this.start(); return; } this.v.fade(d ? 0 : 0.45, 0.6); } };
+const BGM = { v: new Voice(), on: false, start() { if (this.on || !setting("assetPath") || setting("muted") || !setting("musicVol")) return; this.on = true; this.v.startMusic("bgm", 0.45, { fadeIn: 1.2 }); }, stop() { this.on = false; this.v.stopMusic(0.8); }, duck(d) { if (!this.on) { if (!d && WarpApp.instance?.rendered) this.start(); return; } this.v.fade(d ? 0 : 0.45, 0.6); } };
 Hooks.on("gachaSceneClosed", () => { if (WarpApp.instance?.rendered && !WarpApp.instance.minimized && !WarpApp.instance._msFsMin) BGM.duck(false); });
 document.addEventListener("visibilitychange", () => { if (Scene.current || !WarpApp.instance?.rendered) return; if (document.hidden) BGM.duck(true); else if (!WarpApp.instance.minimized && !WarpApp.instance._msFsMin) BGM.duck(false); });
 
-/** barres du haut et du bas : on retire des détails par paliers tant que ça déborde (quelle que soit la police ou la taille de la fenêtre) */
-export function fitBars(root) {
-  if (!root) return;
-  for (const [sel, levels] of [[".gw-bar", ["c1", "c2", "c3", "c4", "c5"]], [".gw-top", ["t1", "t2", "t3"]]]) {
-    const bar = root.querySelector(sel); if (!bar) continue; bar.classList.remove(...levels); bar.classList.add("measure");
-    for (const lv of levels) { if (bar.scrollWidth <= bar.clientWidth + 1) break; bar.classList.add(lv); }
-    bar.classList.remove("measure");
-  }
+
+async function preferences() {
+  const keys = ["sceneMode", "lobbyAccept", "watch"];
+  const content = keys.map(key => {
+    const { name, choices } = game.settings.settings.get(`${MOD}.${key}`);
+    return `<label>${esc(name)}<select name="${key}">${Object.entries(choices).map(([v, label]) =>
+      `<option value="${v}"${v === setting(key) ? " selected" : ""}>${esc(label)}</option>`).join("")}</select></label>`;
+  }).join("");
+  const values = await DialogV2.prompt({
+    window: { title: "Révélation et spectateurs" }, classes: ["gm-app", "gm-dialog"],
+    content: `<div class="gm-form">${content}</div>`, rejectClose: false,
+    ok: { label: "Enregistrer", callback: (_, btn) => Object.fromEntries(new FormData(btn.form)) }
+  });
+  if (values) for (const k of keys) if (values[k] && values[k] !== setting(k)) await game.settings.set(MOD, k, values[k]);
 }
+function prizeDialog(e) {
+  if (!e) return;
+  return DialogV2.prompt({
+    window: { title: e.n }, classes: ["gm-app", "gm-dialog"], position: { width: 420 },
+    content: `<div class="gw-prize" style="--rc:${esc(rankColor(e.rang))}">${picture(e)}
+      <p>${badge(e.rang)} ${esc([e.rar, e.cat, e.sub].filter(Boolean).join(" · "))}</p>
+      <p>${esc(e.desc)}</p><em>${esc(e.lore)}</em></div>`,
+    ok: { label: "Fermer" }, rejectClose: false
+  });
+}
+let pending = false;
 export class WarpApp extends ApplicationV2 {
-  static MIN_SIZE = { w: 560, h: 480 }; /* taille minimale (appliquée par Manhwa Sheet) */
+  static MIN_SIZE = { w: 480, h: 420 };
   static instance = null;
-  static DEFAULT_OPTIONS = { id: "gm-warp", classes: ["gm-app", "gm-warp", "ms-fsable"], window: { title: "Appel des Étoiles", icon: "fa-solid fa-wand-magic-sparkles", resizable: true }, position: { width: 1280, height: 760 } };
-  static open(opts = {}) { let a = WarpApp.instance; if (!a) a = WarpApp.instance = new WarpApp(); if (opts.banner) a.sel = opts.banner; if (opts.actor) a.actorId = opts.actor; a.render({ force: true }); return a; }
-  constructor(o) { super(o); this.sel = null; this.actorId = null; this.pay = "gold"; this.busy = false; }
-  get actor() { const l = myCharacters(); return l.find(a => a.id === this.actorId) || l[0] || null; }
-  list() { const all = banners(); return game.user.isGM ? all : all.filter(b => bannerLive(b)); }
-  async _renderHTML() {
-    const L = this.list(); let b = L.find(x => x.id === this.sel) || L[0]; this.sel = b?.id || null; const a = this.actor; const gm = game.user.isGM;
-    const chars = myCharacters();
-    const top = `<header class="gw-top"><div class="ttl">${gi("fa-wand-magic-sparkles", "embWarp", "ttl-ic")}<div><small>Synthétiseur</small><b>${esc(b?.name || "Aucune bannière")}</b></div></div>
-      <div class="wal">${chars.length > 1 ? `<select data-k="actor">${chars.map(c => `<option value="${c.id}"${c.id === a?.id ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : a ? `<span class="who">${esc(a.name)}</span>` : ""}
-      ${a ? `<span class="cur g" title="Gold">${gi("fa-coins", "coin")}${fmtS(goldOf(a))}</span>${b?.tickets?.length ? `<span class="cur t" title="Tirages en tickets">${gi("fa-ticket", "ticketStd")}${fmt(ticketPulls(a, b))}</span>` : ""}<span class="cur s" title="${esc(fragName("stellar"))}">${frIcon("stellar")}${fmtS(walletOf(a).stellar)}</span><span class="cur a" title="${esc(fragName("astral"))}">${frIcon("astral")}${fmtS(walletOf(a).astral)}</span>` : ""}
-      <button class="tb vol" data-a="vol" title="Volume (musique / effets)"><i class="fa-solid fa-sliders"></i></button>
-      ${gm ? `<button class="tb" data-a="edit" title="Éditer les bannières">${gi("fa-pen-ruler", "icGear")}<span>Éditer</span></button><button class="tb" data-a="gmtools" title="Outils du MJ : offrir des tirages, forcer un résultat">${gi("fa-crown", "icInfo")}<span>MJ</span></button><button class="tb" data-a="demo" title="Tester les animations">${gi("fa-clapperboard", "icDemo")}<span>Animations</span></button>` : ""}</div></header>`;
-    if (!b) return `<div class="gw empty">${top}<div class="gw-none"><i class="fa-solid fa-moon"></i><p>${gm ? "Aucune bannière. Crée la première dans l'éditeur." : "Aucune bannière ouverte pour le moment."}</p>${gm ? '<button data-a="edit">Ouvrir l\'éditeur</button>' : ""}</div></div>`;
-    const thumbs = L.map(x => `<a class="th${x.id === b.id ? " on" : ""}${bannerLive(x) ? "" : " off"}" data-a="sel" data-id="${x.id}" style="--b1:${esc(x.color)};--b2:${esc(x.color2)};--img:${thumbOf(x)}"><span>${esc(x.name)}</span>${x.end ? `<em>${esc(timeLeft(x))}</em>` : ""}</a>`).join("");
-    const cost1 = Number(b.cost?.x1) || 0, cost10 = Number(b.cost?.x10) || 0; const tix = a ? ticketPulls(a, b) : 0; const hasT = (b.tickets || []).length;
-    const pay = hasT && this.pay === "ticket" ? "ticket" : "gold";
-    const price = n => pay === "ticket" ? `${gi("fa-ticket", "ticketStd")}<span>× ${n}</span>` : `${gi("fa-coins", "coin")}<span>${fmtS(n === 10 ? cost10 : cost1)}</span>`;
-    return `<div class="gw" style="--b1:${esc(b.color)};--b2:${esc(b.color2)}">${top}
-      <aside class="gw-list">${thumbs}</aside>
-      <section class="gw-main${b.img?.bg ? "" : " gen"}${b.kind === "limited" ? " lim" : ""}" style="--bg:${bgOf(b)}">${bannerMainHTML(b, { actor: a })}</section>
-      <footer class="gw-bar"><div class="l">${[["details", "fa-circle-info", "icInfo", "Infos", "Détails : taux, garantie, règles"], ["history", "fa-clock-rotate-left", "icHistory", "Historique", "Historique des synthèses"], ["shop", "fa-store", "icShop", "Boutique", "Boutique stellaire"]].map(([a, fa, k, cap, tip], i) => `<button data-a="${a}" class="med" style="--d:${i * -0.9}s" title="${tip}"><span class="md"><i class="ring"></i><i class="glow"></i>${gi(fa, k)}<i class="spk s1"></i><i class="spk s2"></i><i class="spk s3"></i></span><span class="cap">${cap}</span></button>`).join("")}</div>
-        <div class="r">${hasT ? `<div class="paym"><button data-a="pay" data-v="gold" class="${pay === "gold" ? "on" : ""}" title="Payer en Gold"><i class="fa-solid fa-coins"></i></button><button data-a="pay" data-v="ticket" class="${pay === "ticket" ? "on" : ""}" title="${fmt(tix)} tirage(s) en tickets"><i class="fa-solid fa-ticket"></i></button></div>` : ""}
-          <button class="pull" data-a="pull" data-n="1"${this.busy ? " disabled" : ""}><span class="c">${price(1)}</span><b><i class="st">✦</i><span class="w">Synthétiser</span> ×1</b></button><button class="pull x10" data-a="pull" data-n="10"${this.busy ? " disabled" : ""}><span class="c">${price(10)}</span><b><i class="st">✦</i><span class="w">Synthétiser</span> ×10</b></button></div></footer></div>`;
+  static DEFAULT_OPTIONS = { id: "gm-warp", classes: ["gm-app", "gm-warp", "ms-fsable"],
+    window: { title: "Appel des Étoiles", icon: "fa-solid fa-wand-magic-sparkles", resizable: true },
+    position: { width: 1280, height: 760 } };
+  static async macroPull(banner, actorId, count = 1, pay = "gold") {
+    if (pending || Scene.current || Lobby.current) return null;
+    pending = true;
+    try {
+      const show = await gmDo("pull", { banner, actor: game.actors.get(actorId)?.uuid, count, pay,
+        solo: setting("lobbyAccept") === "solo" });
+      if (!show) return null;
+      BGM.duck(true);
+      return Scene.play(show, { pay });
+    } finally {
+      pending = false;
+      if (WarpApp.instance?.rendered) WarpApp.instance.render();
+    }
   }
-  _replaceHTML(html, content) { content.innerHTML = html; content.querySelectorAll("[data-a]").forEach(el => el.addEventListener(el.tagName === "SELECT" ? "change" : "click", ev => this.act(el.dataset.a, el, ev))); content.querySelector('[data-k="actor"]')?.addEventListener("change", ev => { this.actorId = ev.target.value; this.render(); }); requestAnimationFrame(() => this.fitAll()); document.fonts?.ready?.then(() => this.rendered && this.fitAll()); }
-  /** titres adaptables : la taille suit la largeur de la carte / de l'écran, sur 2 lignes au plus (1.19) */
-  fitAll() { const c = this.element; if (!c) return; const card = c.querySelector(".gw-card"); const cw = card?.clientWidth || 300;
-    fitText(c.querySelector(".gw-card h2"), { max: Math.max(22, Math.min(64, Math.round(cw / 6.4))), min: 15, lines: 2 }); fitText(c.querySelector(".gw-card .tag b"), { max: Math.max(12, Math.min(22, Math.round(cw / 17))), min: 10, lines: 1 });
-    fitText(c.querySelector(".gw-label .nm"), { max: Math.max(18, Math.min(34, Math.round((c.clientWidth || 1200) / 52))), min: 13, lines: 2 }); fitBars(c); }
-  _onFirstRender() { warm(); prefetchVideos(); if (game.settings.get(MOD, "anim3d") !== false) import("./hyper3d.js").then(m => { m.loadThree(); m.loadTram(); }).catch(() => {}); try { let t = 0; this._ro = new ResizeObserver(() => { cancelAnimationFrame(t); t = requestAnimationFrame(() => this.fitAll()); }); this._ro.observe(this.element); } catch (e) {} load("bgm").then(() => { if (this.rendered) BGM.start(); }); }
-  _onClose() { BGM.stop(); this._ro?.disconnect(); WarpApp.instance = null; }
-  /* musique coupée quand la fenêtre est réduite ou l'onglet du navigateur caché */
-  /** plein écran (Manhwa Sheet ≥ 1.29) : réduite en barre → musique coupée */
+  static open(opts = {}) {
+    const app = WarpApp.instance ||= new WarpApp();
+    if (!pending) {
+      if (opts.banner) app.sel = opts.banner;
+      if (opts.actor) app.actorId = opts.actor;
+    }
+    app.render({ force: true });
+    return app;
+  }
+  pay = "gold";
+  get actor() {
+    const a = game.actors.get(this.actorId);
+    return a?.type === "character" && a.testUserPermission(game.user, "OWNER") ? a : null;
+  }
+  async _renderHTML() {
+    const all = banners();
+    const list = game.user.isGM ? all : all.filter(b => bannerLive(b));
+    const b = list.find(x => x.id === this.sel) || list[0];
+    const actors = myCharacters(), a = actors.find(x => x.id === this.actorId) || actors[0];
+    this.actorId = a?.id; this.sel = b?.id;
+    this.scheduleAvailability(all, b);
+    const top = header(actors, a, b);
+    const nav = navigation(list, this.sel);
+    if (!b) return `<div class="gw">${top}${nav}<div class="gw-none">${emblem}
+      <p>Aucune bannière ouverte pour le moment.</p>${game.user.isGM ? '<button data-a="edit">Créer une bannière</button>' : ""}</div></div>`;
+    const db = catDB(), event = worldEvent();
+    if (!this.cache || this.cache.id !== this.sel || this.cache.db !== db || this.cache.event !== event) {
+      this.cache = { id: this.sel, db, event, pool: poolOf(b) };
+    }
+    const pool = this.cache.pool;
+    this.available = eligible(b, pool).length > 0;
+    return `<div class="gw" style="--b1:${esc(b.color)};--b2:${esc(b.color2)}">${top}${nav}
+      <section class="gw-main" style="--bg:${bgOf(b)}">${bannerMainHTML(b, { actor: a, pool })}</section>
+      <footer class="gw-bar">${payment(b, a, this.pay, this.available, pending)}</footer></div>`;
+  }
+  scheduleAvailability(all, banner) {
+    clearTimeout(this.availabilityTimer);
+    const now = Date.now();
+    let next = Infinity;
+    for (const b of all) {
+      if (!b.on) continue;
+      for (const date of [b.start, b.end]) {
+        const t = date && Date.parse(date);
+        if (t && t >= now) next = Math.min(next, t);
+      }
+    }
+    const tick = () => {
+      if (!this.rendered || WarpApp.instance !== this) return;
+      if (Date.now() >= next) {
+        if (!pending) this.render();
+        return;
+      }
+      const node = this.element?.querySelector(".gw-time");
+      if (node && banner?.end) node.lastChild.textContent = " " + timeLeft(banner);
+      schedule();
+    };
+    const schedule = () => {
+      const wait = Math.min(next - Date.now() + 50, banner?.end && Date.parse(banner.end) > Date.now() ? 60000 : Infinity);
+      if (Number.isFinite(wait)) this.availabilityTimer = setTimeout(tick, Math.min(wait, 2147483647));
+    };
+    schedule();
+  }
+  _replaceHTML(html, content) {
+    const scroll = content.querySelector(".gw-thumbs");
+    const x = scroll?.scrollLeft || 0, y = scroll?.scrollTop || 0;
+    content.innerHTML = html;
+    const root = content.querySelector(".gw"), list = root.querySelector(".gw-thumbs");
+    list.scrollTo(x, y);
+    const selected = list.querySelector('[aria-pressed="true"]');
+    if (selected) selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+    root.addEventListener("click", ev => {
+      const button = ev.target.closest("button[data-a]");
+      if (!button || button.disabled || pending) return;
+      this.act(button.dataset.a, button).catch(err => {
+        console.error(MOD, err);
+        ui.notifications.error("Action interrompue. Vérifie l’historique avant de réessayer.");
+      });
+    });
+    const picker = root.querySelector("select");
+    if (picker) {
+      picker.disabled = pending;
+      picker.onchange = () => { if (!pending) { this.actorId = picker.value; this.render(); } };
+    }
+  }
+  _onFirstRender() {
+    // Les médias n'interviennent ni dans le premier affichage ni dans les clics suivants.
+    const ready = () => this.rendered && WarpApp.instance === this;
+    ensureVisuals().then(() => { if (ready() && !pending) this.render(); });
+    if (!catDB() && catApi()?.loadBase) catApi().loadBase().then(() => { if (ready()) this.render(); }).catch(e => console.warn(MOD, e));
+    if (setting("assetPath") && !setting("muted") && setting("musicVol")) load("bgm").then(buf => {
+      if (buf && ready() && !document.hidden && !this.minimized && !this._msFsMin && !Scene.current && !Lobby.current) BGM.start();
+    });
+  }
+  _onClose() {
+    clearTimeout(this.availabilityTimer);
+    if (WarpApp.instance !== this) return;
+    if (this.waitingForRoom) Lobby.current?.close(false);
+    closeVolume(this.element);
+    BGM.stop(); this.cache = null; WarpApp.instance = null;
+  }
   onFsMinimize(min) { if (min) BGM.duck(true); else if (!Scene.current) BGM.duck(false); }
-  async minimize() { await super.minimize(); BGM.duck(true); } async maximize() { await super.maximize(); if (!Scene.current) BGM.duck(false); }
-  async act(a, el) {
+  async minimize() { await super.minimize(); BGM.duck(true); }
+  async maximize() { await super.maximize(); if (!Scene.current) BGM.duck(false); }
+  async act(action, el) {
+    if (action === "sel") {
+      if (this.sel === el.dataset.id) return;
+      this.sel = el.dataset.id;
+      return this.render();
+    }
+    if (action === "history") return HistoryApp.open();
+    if (action === "prefs") return preferences();
+    if (action === "vol") return volPop(el);
+    if (action === "prize") return prizeDialog(itemById(el.dataset.id));
+    if (action === "shop") return this.openShop();
+    if (game.user.isGM && action === "edit") return (await import("./editor.js")).EditorApp.open(this.sel);
+    if (game.user.isGM && action === "demo") return demoMenu();
     const b = bannerById(this.sel);
-    if (a === "sel") { this.sel = el.dataset.id; return this.render(); }
-    if (a === "pay") { this.pay = el.dataset.v; return this.render(); }
-    if (a === "edit") return (await import("./editor.js")).EditorApp.open(this.sel);
-    if (a === "vol") return volPop(el);
-    if (a === "demo") return demoMenu();
-    if (a === "gmtools") return gmTools(b);
-    if (a === "details") return b && detailsDialog(b, this.actor);
-    if (a === "history") return HistoryApp.open();
-    if (a === "shop") { const { ShopApp } = await import("./shop.js"); const back = this._msBack, pos = { ...this.position }, actorId = this.actor?.id; const { whenRendered } = await import("./main.js");
-      if (!globalThis.MANHWA?.attachBack) return ShopApp.open(actorId);
-      const fromMenu = this._msFromMenu; await this.close({ animate: false }); const s = await whenRendered(ShopApp.open(actorId)); s.setPosition(pos); s._msFromMenu = fromMenu;
-      globalThis.MANHWA.attachBack(s, async () => { const w2 = await whenRendered(WarpApp.open({ actor: actorId })); w2.setPosition({ ...s.position }); w2._msFromMenu = fromMenu; if (back) globalThis.MANHWA.attachBack(w2, back, "Menu"); }, "Appel des Étoiles"); return; }
-    if (a === "pull") return this.pull(Number(el.dataset.n) || 1);
+    if (game.user.isGM && action === "gmtools") return gmTools(b);
+    if (!b) return;
+    if (action === "details") return detailsDialog(b, this.actor, this.cache?.pool);
+    if (action === "pay") {
+      this.pay = el.dataset.v;
+      this.element.querySelector(".gw-bar").innerHTML = payment(b, this.actor, this.pay, this.available, false);
+      this.element.querySelector(`[data-v="${this.pay}"]`)?.focus({ preventScroll: true });
+    }
+    if (action === "pull") return this.pull(Number(el.dataset.n), Number(el.dataset.cost));
   }
-  async pull(n, src = "page") {
-    /* garde-fous (1.17.1) : jamais deux synthèses à la suite sans un vrai clic — pas pendant une scène, pas deux fois en moins d'une seconde */
-    const now = Date.now(); if (Scene.current && !Scene.current.observer) { console.warn(MOD, "synthèse refusée : une scène est déjà en cours"); return; }
-    if (now - (this._lastPull || 0) < 1200) { console.warn(MOD, "synthèse refusée : trop rapprochée de la précédente"); return; } this._lastPull = now;
-    try { document.activeElement?.blur?.(); } catch (e) {}   /* le bouton ne garde pas le focus : Entrée / Espace ne relancent pas une synthèse */
-    const b = bannerById(this.sel); const actor = this.actor; if (!b || !actor || this.busy) { if (!actor) ui.notifications.warn("Aucun personnage : assigne-toi un personnage."); return; }
-    const pay = (b.tickets || []).length && this.pay === "ticket" ? "ticket" : "gold";
-    if (pay === "gold") { const cost = Number(n === 10 ? b.cost?.x10 : b.cost?.x1) || 0; if (goldOf(actor) < cost) return ui.notifications.warn(`Pas assez de Gold (${fmt(cost)} requis).`); }
-    if (pay === "ticket" && ticketPulls(actor, b) < n) return ui.notifications.warn("Pas assez de tickets.");
-    this.busy = true; this.render();
-    /* lobby : les autres joueurs peuvent rejoindre avant le lancement */
-    let lobby = null; const others = game.users.filter(u => u.active && u.id !== game.user.id).length;
-    if (setting("lobbyOn") && setting("lobbyAccept") !== "solo" && others) { BGM.duck(true); lobby = await Lobby.host({ banner: b, actor, n }); if (!lobby) { this.busy = false; this.render(); BGM.duck(false); return; } }
-    playOnce("pay", 0.8);
-    const show = await gmDo("pull", { banner: b.id, actor: actor.uuid, count: n, pay, lid: lobby?.lid || null, members: lobby?.members || [] });
-    this.busy = false; this.render(); if (!show) { Lobby.current?.close(false); return; }
-    BGM.duck(true); Scene.play(show, { onAgain: k => this.pull(k, "again"), startAt: show.at, members: show.members, onStart: () => Lobby.current?.close() });
+  async openShop() {
+    const { ShopApp } = await import("./shop.js"), { whenRendered } = await import("./main.js");
+    const opts = { banner: this.sel, actor: this.actorId }, pos = { ...this.position };
+    if (!globalThis.MANHWA?.attachBack) return ShopApp.open(this.actorId);
+    const back = this._msBack, fromMenu = this._msFromMenu;
+    await this.close({ animate: false });
+    const shop = await whenRendered(ShopApp.open(opts.actor));
+    shop.setPosition(pos); shop._msFromMenu = fromMenu;
+    globalThis.MANHWA.attachBack(shop, async () => {
+      const w = await whenRendered(WarpApp.open(opts));
+      w.setPosition({ ...shop.position }); w._msFromMenu = fromMenu;
+      if (back) globalThis.MANHWA.attachBack(w, back, "Menu");
+    }, "Appel des Étoiles");
+  }
+  async pull(n, displayedCost, previous) {
+    if (pending || Scene.current || Lobby.current || ![1,10].includes(n)) return;
+    if (!previous && Date.now() - (this._lastPull || 0) < 500) return;
+    const b = bannerById(this.sel), actor = this.actor;
+    if (!actor || !b || (!game.user.isGM && !bannerLive(b))) return ui.notifications.warn("Bannière ou personnage indisponible.");
+    const pay = b.tickets?.length && this.pay === "ticket" ? "ticket" : "gold";
+    if ((previous && (previous.actor !== actor.id || previous.banner !== b.id || previous.pay !== pay))
+        || (pay === "gold" && displayedCost !== costOf(b, n))) {
+      this.render();
+      return ui.notifications.warn("La sélection ou le coût a changé. Vérifie la bannière.");
+    }
+    if (pay === "gold" && goldOf(actor) < displayedCost) return ui.notifications.warn("Gold insuffisant.");
+    if (pay === "ticket" && !canPayTickets(actor, b, n)) return ui.notifications.warn("Il faut des tickets correspondant exactement au nombre de tirages.");
+    pending = true; this._lastPull = Date.now();
+    const solo = setting("lobbyAccept") === "solo";
+    let lobby, launched = false;
+    try {
+      this.element?.querySelectorAll('button[data-a], [data-k="actor"]').forEach(el => { el.disabled = true; });
+      if (setting("lobbyOn") && !solo && game.users.find(u => u.active && u.id !== game.user.id)) {
+        this.waitingForRoom = true; BGM.duck(true);
+        lobby = await Lobby.host({ banner: b, actor, n });
+        this.waitingForRoom = false;
+        if (!lobby || !this.rendered) return;
+      }
+      playOnce("pay", .8);
+      const show = await gmDo("pull", { banner: b.id, actor: actor.uuid, count: n, pay, expectedCost: displayedCost,
+        lid: lobby?.lid || null, members: lobby?.members || [], solo });
+      if (!show) return;
+      BGM.duck(true);
+      Scene.play(show, { pay, startAt: show.at, members: show.members,
+        onAgain: k => this.rendered && this.pull(k, costOf(b, k), { actor: actor.id, banner: b.id, pay })
+          .catch(e => { console.error(MOD, e); ui.notifications.error("Relance interrompue. Vérifie l’historique."); }),
+        onStart: () => { if (lobby) Lobby.current?.close(); } });
+      launched = true;
+    } finally {
+      this.waitingForRoom = false;
+      pending = false;
+      if (!launched) { if (lobby) Lobby.current?.close(false); if (this.rendered) BGM.duck(false); }
+      if (WarpApp.instance?.rendered) WarpApp.instance.render();
+    }
   }
 }
 
-/* ── détails : taux, lots, règles ── */
-export function detailsDialog(b, actor) {
-  const pool = poolOf(b); const st = actor?.flags?.[MOD]?.pity?.[b.group || b.id] || {}; const eff = effectiveRates(b, st);
-  const rows = rankList().slice().reverse().map(r => `<tr><td>${badge(r, "sm")}</td><td class="n">${(Number(b.rates?.[r]) || 0).toLocaleString("fr-FR", { maximumFractionDigits: 3 })} %</td>${b.pity?.on ? `<td class="n">${eff[r].toLocaleString("fr-FR", { maximumFractionDigits: 3 })} %</td>` : ""}<td class="n">${(pool[r] || []).length}</td></tr>`).join("");
-  const feats = (b.featured || []).map(itemById).filter(Boolean);
-  const content = `<div class="gm-details"><p class="lore">${esc(b.lore || "")}</p><table><thead><tr><th>Rang</th><th>Taux</th>${b.pity?.on ? "<th>Prochain tirage</th>" : ""}<th>Lots</th></tr></thead><tbody>${rows}</tbody></table>
-    ${feats.length ? `<h4>À l'affiche</h4><ul class="feats">${feats.map(e => `<li>${badge(e.rang, "sm")} ${esc(e.n)}</li>`).join("")}</ul><p class="rule">Quand un objet d'un rang mis à l'affiche sort, il a <b>${Number(b.featRate) || 50} %</b> de chances d'être l'objet à l'affiche${b.featGuarantee ? ", et si ce n'est pas le cas, le suivant l'est forcément" : ""}.</p>` : ""}
-    <h4>Règles</h4><ul class="rules"><li>Coût : ${fmt(b.cost?.x1)} Gold le tirage, ${fmt(b.cost?.x10)} Gold les 10${(b.tickets || []).length ? ", ou des tickets" : ""}.</li>
-    <li>${b.pity?.on ? `Pitié : à partir du ${b.pity.soft}<sup>e</sup> tirage sans objet de rang ${esc(pityRank(b))} ou mieux, la chance augmente de ${b.pity.step} % par tirage ; au ${b.pity.hard}<sup>e</sup>, il est garanti. Le compteur ${b.group ? `est partagé par les bannières « ${esc(b.group)} »` : "est propre à cette bannière"}.` : "Pas de pitié : chaque tirage est indépendant."}</li>
-    <li>${b.g10?.on ? `Tous les 10 tirages, un objet de rang ${esc(b.g10.min)} ou mieux est garanti.` : "Pas de minimum garanti sur 10 tirages."}</li>
-    <li>${b.dup === "stack" ? "Un objet déjà possédé s'ajoute à la pile." : `Un objet déjà possédé devient des fragments (${esc(fragName("stellar"))} pour les rangs bas, ${esc(fragName("astral"))} pour les rangs élevés), à dépenser dans la Boutique stellaire.`}</li>
-    ${b.end ? `<li>Fin : ${new Date(b.end).toLocaleString("fr-FR")} (${esc(timeLeft(b))}).</li>` : ""}${b.season ? `<li>Liée à la saison : ${esc(b.season)}.</li>` : ""}</ul></div>`;
-  return DialogV2.prompt({ window: { title: `${b.name} — Détails`, icon: "fa-solid fa-circle-info" }, classes: ["gm-app", "gm-dialog"], position: { width: 560 }, content, ok: { label: "Fermer" }, rejectClose: false });
+function invalidate() {
+  const w = WarpApp.instance;
+  if (!w) return;
+  w.cache = null;
+  if (w.rendered && !pending) w.render();
+}
+for (const hook of ["updateSetting", "createSetting", "deleteSetting"]) Hooks.on(hook, st => {
+  const key = String(st.key || "");
+  if (key === `${MOD}.history`) foundry.applications.instances.get("gm-history")?.render();
+  if (key === `${MOD}.banners` || [".delta", ".season", ".picPath"].some(k => key === CAT + k)) invalidate();
+  if (key === CAT + ".shop" && WarpApp.instance && bannerById(WarpApp.instance.sel)?.pool?.blocks?.length) invalidate();
+});
+Hooks.on("manhwaSeason", invalidate);
+function actorChanged(actor) {
+  const w = WarpApp.instance;
+  if (!w?.rendered || pending || w.actorId !== actor?.id || w.refreshQueued) return;
+  w.refreshQueued = true;
+  queueMicrotask(() => { w.refreshQueued = false; if (w.rendered && !pending) w.render(); });
+}
+Hooks.on("updateActor", (a, change) => {
+  if (change.system?.resources || change.flags?.[MOD] || change.name || change.ownership
+      || Object.keys(change).some(k => k.startsWith("system.resources.") || k.startsWith(`flags.${MOD}.`))) actorChanged(a);
+});
+for (const hook of ["createItem", "updateItem", "deleteItem"]) Hooks.on(hook, item => {
+  if (item.parent && WarpApp.instance) actorChanged(item.parent);
+});
+
+
+export function detailsDialog(b, actor, pool = poolOf(b)) {
+  const ranks = eligible(b, pool), st = stateOf(b, actor);
+  const rates = effectiveRates(b, st, pool);
+  const rows = [...rankList()].reverse().map(r => `<tr><td>${badge(r)}</td>
+    <td class="n">${percent(b.rates?.[r])}</td><td class="n">${percent(rates[r])}</td><td>${fmt(pool[r]?.length)}</td></tr>`).join("");
+  const features = new Set(b.featured || []);
+  const featured = ranks.flatMap(r => pool[r].filter(e => features.has(e.id)));
+  const rules = [
+    `Un tirage coûte ${fmt(b.cost?.x1)} Gold et dix tirages coûtent ${fmt(b.cost?.x10)} Gold.`,
+    ...(b.tickets || []).map(t => `${esc(itemById(t.ref)?.n || t.ref)} · ${Number(t.pulls) || 1} tirage(s) par ticket.`),
+    b.pity?.on && ranks.length && `Rang ${esc(minimum(pityRank(b), ranks))} ou mieux garanti au ${Number(b.pity.hard) || 90}ᵉ tirage. Hausse de ${Number(b.pity.step) || 0} points par tirage dès le ${Number(b.pity.soft || b.pity.hard) || 90}ᵉ. ${b.group ? `Compteur partagé avec les bannières du groupe « ${esc(b.group)} ».` : ""}`,
+    b.g10?.on && ranks.length && `Rang ${esc(minimum(b.g10.min || "B", ranks))} ou mieux au moins une fois en dix tirages, même à l’unité.`,
+    b.dup === "stack" ? "Les doublons cumulables s’ajoutent à la pile." : `Les doublons donnent des fragments à échanger en Boutique stellaire.`,
+    b.end && `Fin le ${new Date(b.end).toLocaleString("fr-FR")}.`,
+    b.season && `Saison requise · ${esc(b.season)}`
+  ];
+  return DialogV2.prompt({
+    window: { title: `${b.name} — Taux et détails` }, classes: ["gm-app", "gm-dialog"], position: { width: 580 },
+    content: `<div class="gm-details"><p class="lore">${esc(b.lore)}</p>
+      <table><thead><tr><th>Rang</th><th>Taux de base</th><th>Prochain tirage</th><th>Lots</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="rule">Le prochain tirage tient compte des garanties. Si un rang est vide, son taux revient au rang disponible le plus proche dont le taux est positif.</p>
+      ${featured.length ? `<h4>À l’affiche</h4><ul class="feats">${featured.map(e => `<li>${badge(e.rang,"sm")} ${esc(e.n)}</li>`).join("")}</ul>
+      <p>Pour un rang qui contient aussi des lots ordinaires, la chance de tirer la sélection est de ${percent(b.featRate ?? 50)}. ${b.featGuarantee ? "Après un échec, la prochaine occasion est garantie." : ""}</p>` : ""}
+      <h4>Règles</h4><ul>${rules.filter(Boolean).map(rule => `<li>${rule}</li>`).join("")}</ul></div>`,
+    ok: { label: "Fermer" }, rejectClose: false
+  });
 }
 
-/* ── historique : un onglet par joueur, visible par tous ── */
+const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" });
 export class HistoryApp extends ApplicationV2 {
-  static DEFAULT_OPTIONS = { id: "gm-history", classes: ["gm-app", "gm-history"], window: { title: "Historique des synthèses", icon: "fa-solid fa-clock-rotate-left", resizable: true }, position: { width: 820, height: 620 } };
-  static open() { const a = foundry.applications.instances.get("gm-history") || new HistoryApp(); a.render({ force: true }); return a; }
-  constructor(o) { super(o); this.user = game.user.id; this.banner = ""; this.page = 0; }
-  async _renderHTML() {
-    const H = setting("history") || {}; const users = game.users.filter(u => (H[u.id] || []).length || u.id === game.user.id);
-    if (!users.some(u => u.id === this.user)) this.user = users[0]?.id || game.user.id;
-    const list = (H[this.user] || []).filter(r => !this.banner || r.b === this.banner); const bns = [...new Map((H[this.user] || []).map(r => [r.b, r.bn])).entries()];
-    const rows = []; for (const r of list) for (const x of r.res) rows.push({ r, x });
-    const per = 60, pages = Math.max(1, Math.ceil(rows.length / per)); this.page = Math.min(this.page, pages - 1); const vis = rows.slice(this.page * per, this.page * per + per);
-    const cnt = {}; for (const { x } of rows) cnt[tierOf(x.r)] = (cnt[tierOf(x.r)] || 0) + 1;
-    return `<div class="gh"><nav>${users.map(u => `<a data-u="${u.id}" class="${u.id === this.user ? "on" : ""}" style="--uc:${u.color?.css ?? u.color}"><i></i>${esc(u.name)}<em>${(H[u.id] || []).reduce((s, r) => s + r.res.length, 0)}</em></a>`).join("")}</nav>
-      <div class="gh-main"><div class="gh-bar"><select data-k="banner"><option value="">Toutes les bannières</option>${bns.map(([id, n]) => `<option value="${esc(id)}"${id === this.banner ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
-        <div class="sum">${rows.length} tirage(s) · <b class="t-SSS">${cnt.SSS || 0} SSS</b> · <b class="t-SS">${cnt.SS || 0} SS</b> · <b class="t-S">${cnt.S || 0} S</b> · <b class="t-mid">${cnt.mid || 0} A/B</b></div>${game.user.isGM ? `<button data-a="clear" title="Effacer l'historique de ce joueur"><i class="fa-solid fa-trash"></i></button>` : ""}</div>
-        <table><thead><tr><th>Objet</th><th>Rang</th><th>Bannière</th><th>Personnage</th><th>Date</th></tr></thead><tbody>${vis.map(({ r, x }) => `<tr class="t-${tierOf(x.r)}"><td class="nm">${esc(x.n)}${x.feat ? ' <span class="feat">À L\'AFFICHE</span>' : ""}${x.dup ? ` <span class="dup">${x.frag ? `+${x.frag.n} ${frIcon(x.frag.c)}` : "×2"}</span>` : ""}</td><td>${badge(x.r, "sm")}</td><td>${esc(r.bn)}</td><td>${esc(r.a)}</td><td class="d">${new Date(r.t).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</td></tr>`).join("") || `<tr><td colspan="5" class="none">Aucune synthèse.</td></tr>`}</tbody></table>
-        ${pages > 1 ? `<div class="gh-pg"><button data-a="prev"${this.page ? "" : " disabled"}>‹</button><span>${this.page + 1} / ${pages}</span><button data-a="next"${this.page < pages - 1 ? "" : " disabled"}>›</button></div>` : ""}</div></div>`;
+  static DEFAULT_OPTIONS = { id: "gm-history", classes: ["gm-app", "gm-history"],
+    window: { title: "Historique des synthèses", icon: "fa-solid fa-clock-rotate-left", resizable: true }, position: { width: 850, height: 600 } };
+  static open() {
+    const app = foundry.applications.instances.get("gm-history") || new HistoryApp();
+    app.render({ force: true });
+    return app;
   }
-  _replaceHTML(html, c) { c.innerHTML = html; c.querySelectorAll("[data-u]").forEach(e => e.addEventListener("click", () => { this.user = e.dataset.u; this.page = 0; this.banner = ""; this.render(); }));
-    c.querySelector('[data-k="banner"]')?.addEventListener("change", e => { this.banner = e.target.value; this.page = 0; this.render(); });
-    c.querySelectorAll("[data-a]").forEach(e => e.addEventListener("click", async () => { const a = e.dataset.a; if (a === "prev") this.page--; if (a === "next") this.page++; if (a === "clear") { const ok = await DialogV2.confirm({ window: { title: "Effacer l'historique" }, content: `<p>Effacer tout l'historique de ${esc(game.users.get(this.user)?.name)} ?</p>`, classes: ["gm-app", "gm-dialog"] }); if (!ok) return; await gmDo("clearHistory", { user: this.user }); } this.render(); })); }
+  user = game.user.id;
+  banner = "";
+  rank = "";
+  page = 0;
+  async _renderHTML() {
+    const all = setting("history") || {};
+    const users = game.users.filter(u => all[u.id]?.length || u.id === game.user.id);
+    if (!users.some(u => u.id === this.user)) this.user = game.user.id;
+    const history = all[this.user] || [];
+    const names = new Map(), ranks = new Set(), rows = [];
+    for (const rec of history) {
+      names.set(rec.b, rec.bn);
+      for (const item of rec.res || []) {
+        ranks.add(item.r);
+        if ((!this.banner || this.banner === rec.b) && (!this.rank || this.rank === item.r)) rows.push([rec, item]);
+      }
+    }
+    const size = 40, pages = Math.max(1, Math.ceil(rows.length / size));
+    this.page = Math.min(this.page, pages - 1);
+    const option = (k, id, label) => `<option value="${esc(id)}"${id === this[k] ? " selected" : ""}>${esc(label)}</option>`;
+    const visible = rows.slice(this.page * size, (this.page + 1) * size).map(([r, x]) => {
+      const gain = x.frag ? `+${fmt(x.frag.n)} ${frIcon(x.frag.c)}` : x.dup ? "Doublon" : "";
+      return `<tr><td>${badge(x.r)} ${esc(x.n)} ${x.feat ? icon("star") : ""} <small>${gain}</small></td>
+        <td>${esc(r.bn)}</td><td>${esc(r.a)}</td><td>${Number.isFinite(+new Date(r.t)) ? dateFormat.format(new Date(r.t)) : "—"}</td></tr>`;
+    });
+    return `<div class="gh"><div class="gh-bar">
+      <select aria-label="Joueur" data-k="user">${users.map(u => option("user", u.id, u.name)).join("")}</select>
+      <select aria-label="Bannière" data-k="banner"><option value="">Toutes les bannières</option>${[...names].map(([id,n]) => option("banner", id, n)).join("")}</select>
+      <select aria-label="Rang" data-k="rank"><option value="">Tous les rangs</option>${[...ranks].map(r => option("rank",r,r)).join("")}</select>
+      ${game.user.isGM ? `<button data-a="clear" title="Effacer tout l’historique de ce joueur">${icon("trash")}</button>` : ""}</div>
+      <div class="gh-scroll"><table><thead><tr><th>Objet</th><th>Bannière</th><th>Personnage</th><th>Date</th></tr></thead><tbody>
+      ${visible.join("") || '<tr><td colspan="4">Aucun tirage pour cette sélection.</td></tr>'}</tbody></table></div>
+      <div class="gh-foot">${fmt(rows.length)} tirage(s)<button data-a="prev" ${this.page ? "" : "disabled"}>‹</button>${this.page + 1} / ${pages}
+      <button data-a="next" ${this.page + 1 < pages ? "" : "disabled"}>›</button></div></div>`;
+  }
+  _replaceHTML(html, content) {
+    content.innerHTML = html;
+    const root = content.querySelector(".gh");
+    root.onchange = ({ target }) => {
+      const k = target.dataset.k;
+      if (!["user", "banner", "rank"].includes(k)) return;
+      if (k === "user") this.rank = this.banner = "";
+      this[k] = target.value; this.page = 0; this.render();
+    };
+    root.onclick = async ev => {
+      const action = ev.target.closest("button")?.dataset.a;
+      if (!action) return;
+      if (action === "prev") this.page = Math.max(0, this.page - 1);
+      if (action === "next") this.page++;
+      if (action === "clear" && game.user.isGM) {
+        const user = this.user;
+        const ok = await DialogV2.confirm({ window: { title: "Effacer l’historique" }, classes: ["gm-app", "gm-dialog"],
+          content: `<p>Effacer tout l’historique de ${esc(game.users.get(user)?.name)}, toutes bannières confondues ?</p>`, rejectClose: false });
+        if (!ok) return;
+        await gmDo("clearHistory", { user });
+        this.banner = this.rank = "";
+      }
+      this.render();
+    };
+  }
 }
-Hooks.on("updateSetting", s => { if (s.key === `${MOD}.history`) foundry.applications.instances.get("gm-history")?.render(); if (s.key === `${MOD}.banners`) WarpApp.instance?.render(); });
-Hooks.on("updateActor", a => { const w = WarpApp.instance; if (w?.rendered && w.actor?.id === a.id && !w.busy) w.render(); });
 
 /* ── invitation à regarder l'invocation d'un autre joueur ── */
 onBroadcast("show", (show, from) => {
-  if (show.user === game.user.id) return;
+  if (!show || show.user === game.user.id || Scene.current) return;
   if (show.lid) { const L = Lobby.current; if (L && !L.isHost && L.st.lid === show.lid && (show.members || []).some(m => m.user === game.user.id)) { Scene.play(show, { observer: true, startAt: show.at, members: show.members, onStart: () => L.close() }); } else if (L && L.st.lid === show.lid) L.close(); return; }
-  const mode = setting("watch"); if (mode === "never") return; warm();
+  const mode = setting("watch"); if (mode === "never" || Lobby.current) return;
   if (mode === "always") return Scene.play(show, { observer: true });
   const box = document.getElementById("gm-invites") || Object.assign(document.body.appendChild(document.createElement("div")), { id: "gm-invites" });
   const el = document.createElement("div"); el.className = `gm-invite t-${show.best}`; el.style.setProperty("--b1", show.banner?.color || "#6f8cff");
   el.innerHTML = `${gi("fa-wand-magic-sparkles", "icAnnounce", "inv")}<div><b>${esc(show.actor?.name)}</b> lance une synthèse ×${show.n}<small>${esc(show.banner?.name)}</small></div><button data-w>Regarder</button><button data-x title="Ignorer"><i class="fa-solid fa-xmark"></i></button>`;
   box.appendChild(el); const kill = () => { el.classList.add("out"); setTimeout(() => el.remove(), 300); };
-  el.querySelector("[data-w]").onclick = () => { kill(); Scene.play(show, { observer: true }); }; el.querySelector("[data-x]").onclick = kill; setTimeout(kill, 14000);
+  el.querySelector("[data-w]").onclick = () => { kill(); if (!Scene.current && !Lobby.current) Scene.play(show, { observer: true }); }; el.querySelector("[data-x]").onclick = kill; setTimeout(kill, 14000);
 });
 
 /* ── aperçu des animations (MJ) ── */
@@ -222,4 +554,3 @@ export async function demoMenu() {
     buttons: [{ action: "low", label: "Commun", callback: cb }, { action: "mid", label: "A / B", callback: cb }, { action: "S", label: "Rang S", callback: cb }, { action: "SS", label: "Rang SS", callback: cb }, { action: "SSS", label: "Rang SSS", default: true, callback: cb }], rejectClose: false });
   if (!t) return; const lower = { S: "mid", SS: "S", SSS: "SS" }; BGM.duck(true); Scene.play(demoShow(t, fake && lower[t] ? lower[t] : null), {});
 }
-Hooks.on("manhwaSeason", () => WarpApp.instance?.render());

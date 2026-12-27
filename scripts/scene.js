@@ -2,12 +2,11 @@
  * Sons en Web Audio, programmés sur l'horloge audio : ils tombent pile sur les instants clés (pics mesurés dans les fichiers) :
  * Rise culmine à 6,65 s, le portail claque à 1,5 s, l'orchestre S frappe à 2,65 s, SS à 0,8 s puis 3,9 s,
  * la fanfare SSS à 0,5 / 1,75 / 2,6 / 2,95 / 3,5 s. Les images sont calées sur la même origine. */
-import { MOD, esc, absUrl, gi, setting, asset, prefetchVideos, videoUrl, climaxOf, rankColor, rarColor, tierOf, tierRank, fragName, fragFor, HINT, fakeTier, bannerById, rankList, rankIdx, catDB, itemPic, catIconPath } from "./data.js";
+import { MOD, fmt, esc, absUrl, gi, setting, asset, prefetchVideos, videoUrl, climaxOf, rankColor, rarColor, tierOf, tierRank, fragName, fragFor, HINT, fakeTier, bannerById, rankList, rankIdx, catDB, itemPic, catIconPath } from "./data.js";
 import { lookFor } from "./universe.js";
-import { ac, now, loadAll, Voice, toggleMute, outLatency, volPop } from "./audio.js";
-import { medal } from "./lobby.js";
-import { Hyper, HY } from "./hyper.js";
-import { Hyper3D, HY3, introMap, realT } from "./hyper3d.js";
+import { closeVolume, now, loadAll, Voice, toggleMute, outLatency, volPop } from "./audio.js";
+import { Lobby, medal, astrolabe } from "./lobby.js";
+
 
 const FILTER = {
   portal: { low: "hue-rotate(25deg)", mid: "hue-rotate(95deg) saturate(1.25)", S: "hue-rotate(220deg) saturate(1.5) brightness(1.1)", SS: "hue-rotate(185deg) saturate(1.7)", SSS: "saturate(0) brightness(1.7)" },
@@ -85,14 +84,15 @@ export const rankEmblem = (r, cls = "") => { const t = String(r ?? ""); return `
 /* carte : cadre ornementé (coins filigranés), illustration, plaque du nom */
 const CORNER = `<svg viewBox="0 0 40 40"><path d="M2 38V12Q2 2 12 2h26" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 38V16q0-8 8-8h22" fill="none" stroke="currentColor" stroke-width=".8" opacity=".7"/><path d="M12 2l3 3-3 3-3-3z" fill="currentColor"/><circle cx="2" cy="38" r="2" fill="currentColor"/></svg>`;
 /* anneau de runes et de graduations derrière la carte (remplace la vidéo d'anneau) */
-const RUNES = (() => { let t = ""; for (let i = 0; i < 120; i++) { const a = i * 3 * Math.PI / 180, l = i % 10 === 0 ? 3.4 : i % 2 ? 1.1 : 1.8, R = 47.5; t += `<line x1="${(50 + Math.cos(a) * R).toFixed(2)}" y1="${(50 + Math.sin(a) * R).toFixed(2)}" x2="${(50 + Math.cos(a) * (R - l)).toFixed(2)}" y2="${(50 + Math.sin(a) * (R - l)).toFixed(2)}"/>`; }
+let runes;
+function makeRunes() { let t = ""; for (let i = 0; i < 120; i++) { const a = i * 3 * Math.PI / 180, l = i % 10 === 0 ? 3.4 : i % 2 ? 1.1 : 1.8, R = 47.5; t += `<line x1="${(50 + Math.cos(a) * R).toFixed(2)}" y1="${(50 + Math.sin(a) * R).toFixed(2)}" x2="${(50 + Math.cos(a) * (R - l)).toFixed(2)}" y2="${(50 + Math.sin(a) * (R - l)).toFixed(2)}"/>`; }
   const glyphs = "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ".repeat(3);
-  return `<svg viewBox="0 0 100 100"><g class="r1"><circle cx="50" cy="50" r="48.6"/><circle cx="50" cy="50" r="43.2" class="thin"/>${t}</g><g class="r2"><path id="gmRuneP" d="M50,50 m-39,0 a39,39 0 1,1 78,0 a39,39 0 1,1 -78,0" fill="none"/><text><textPath href="#gmRuneP">${glyphs}</textPath></text><circle cx="50" cy="50" r="35" class="thin"/></g></svg>`; })();
+  return `<svg viewBox="0 0 100 100"><g class="r1"><circle cx="50" cy="50" r="48.6"/><circle cx="50" cy="50" r="43.2" class="thin"/>${t}</g><g class="r2"><path id="gmRuneP" d="M50,50 m-39,0 a39,39 0 1,1 78,0 a39,39 0 1,1 -78,0" fill="none"/><text><textPath href="#gmRuneP">${glyphs}</textPath></text><circle cx="50" cy="50" r="35" class="thin"/></g></svg>`; }
 const HOLO_FROM = () => { const L = rankList(); const i = L.indexOf("A"); return i >= 0 ? i : Math.max(0, L.length - 4); };
 export function cardHTML(x) {
   const rc = rankColor(x.r), rr = rarColor(x.rar); const holo = rankIdx(x.r) >= HOLO_FROM();
-  const art = x.pic ? `<img class="pic" src="${esc(x.pic)}" alt="" draggable="false">` : `<i class="ico" style="--ico:url('${esc(x.icon)}')"></i>`;
-  return `<div class="card3d t-${x.tier}${holo ? " holo" : ""}${x.pic ? " haspic" : ""}" style="--rc:${rc};--rr:${rr}"><div class="runes">${RUNES}</div><div class="tilt"><div class="flip">
+  const art = x.motif != null ? objectArt(x) : x.pic ? `<img class="pic" src="${esc(x.pic)}" alt="" draggable="false">` : `<i class="ico" style="--ico:url('${esc(x.icon)}')"></i>`;
+  return `<div class="card3d t-${x.tier}${holo ? " holo" : ""}${x.pic ? " haspic" : ""}" style="--rc:${rc};--rr:${rr}"><div class="runes">${runes ||= makeRunes()}</div><div class="tilt"><div class="flip">
     <div class="face back"><div class="rings"><i></i><i></i><i></i></div><div class="emb"><i class="fa-solid fa-wand-magic-sparkles"></i></div><div class="sysw">SYSTÈME</div>${["tl", "tr", "bl", "br"].map(k => `<span class="cn ${k}">${CORNER}</span>`).join("")}<i class="bsheen"></i></div>
     <div class="face front"><div class="art"><i class="glow"></i><i class="cons"></i>${art}<i class="floor"></i></div>
       <div class="rank">${rankEmblem(x.r)}</div>
@@ -101,11 +101,192 @@ export function cardHTML(x) {
       ${["tl", "tr", "bl", "br"].map(k => `<span class="cn ${k}">${CORNER}</span>`).join("")}<i class="frm"></i><i class="shine"></i><i class="holo-l"></i></div></div></div></div>`;
 }
 
+/* Motifs de secours. Une image absente garde un emblème lisible, même sans Catalogue. */
+const GLYPHS = [
+  "M5 10 8 4h16l3 6v16H5z M5 13h22 M13 11h6v6h-6z M9 13v13 M23 13v13",
+  "M8 24 6 13a10 10 0 0 1 20 0l-2 11-8 5Z M12 21l-2-8a6 6 0 0 1 12 0l-2 8-4 3Z M6 16l5 2 M26 16l-5 2",
+  "M7 10h18l-3 15H10z M10 10l6-6 6 6 M9 28h14 M16 13l-2 5 2 4 2-4z",
+  "M8 21 21 4l7-1-1 7-16 14Z M5 17l10 10 M3 29l6-6 M4 27l1 1",
+  "M12 3h8v3h-8z M13 6v5a9 9 0 1 0 6 0v-5 M8 18q3-3 8 0t8 0 M13 23h6 M16 20v6",
+  "M10 6q6 4 12 0l6 18-6 4-6-4-7 4-5-4Z M10 6l6 9 6-9 M16 15v9",
+  "M4 20 2 8l8 6 6-11 6 11 8-6-2 12Z M5 24h22l-1 3H6Z M16 11l-2 4 2 2 2-2Z",
+  "M4 16a12 12 0 1 0 24 0 12 12 0 1 0-24 0Z M16 3V1 M24 8l-5 11-11 5 5-11Z M13 13l6 6",
+  "M7 26 3 12l3-1 4 6V5h3v8-10h3v10-11h3v11-9h3v14l3-4 3 2-7 10Z M9 29h11",
+  "M4 6 16 2l12 4v8q0 8-12 16Q4 22 4 14Z M16 3v26 M4 10l12 4 12-4",
+  "M16 2l10 10-10 18L6 12Z M6 12h20 M12 12l4-10 4 10-4 18Z"
+];
+
+function objectArt(x) {
+  const img = x.motif == null && (x.pic || x.icon);
+  const fallback = GLYPHS[x.motif] || GLYPHS[10];
+  return `<span class="gr-art" aria-hidden="true">
+    ${img ? `<img src="${esc(img)}" alt="" draggable="false" class="${x.pic ? "gr-pic" : "gr-symbol"}">` : ""}
+    <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"><path d="${fallback}"/></svg>
+  </span>`;
+}
+
+function gainHTML(gain) {
+  return ["stellar", "astral"].filter(c => gain[c]).map(c =>
+    `<span class="gr-${c}">✦ +${esc(gain[c])} ${esc(fragName(c))}</span>`).join("");
+}
+
 /* ── la scène ── */
 export class Scene {
   static current = null;
-  static play(show, opts = {}) { ac(); Scene.current?.destroy(); const s = new Scene(show, opts); Scene.current = s; s.start(); return s; }
-  constructor(show, { observer = false, onAgain = null, startAt = null, members = [], onStart = null } = {}) { this.startAt = startAt; this.members = members || []; this.onStart = onStart; this.show = show; this.observer = observer; this.onAgain = onAgain; this.T = []; this.v = new Voice(); this.i = -1; this.res = show.results || []; this.best = show.best || "low"; try { this.bnr = bannerById(show.banner?.id) || show.banner || {}; this.look = lookFor(this.bnr); } catch (e) { this.bnr = show.banner || {}; this.look = null; } }
+
+  static play(show, opts = {}) {
+    if (!Array.isArray(show?.results) || !show.results.length) return null;
+    // Un spectateur ne peut pas interrompre un tirage, ni sa confirmation de déconstruction.
+    if (opts.observer && Scene.current) return null;
+    Scene.current?.destroy();
+    const scene = new Scene(show, opts);
+    Scene.current = scene;
+    scene.start().catch(err => {
+      if (!scene.el) return;
+      if (scene.phase === "results") {
+        console.error(MOD, err);
+        scene.destroy();
+        return;
+      }
+      console.warn(MOD, "Ouverture indisponible, affichage des résultats", err);
+      try { scene.results(); } catch (e) { console.error(MOD, e); scene.destroy(); }
+    });
+    return scene;
+  }
+
+  constructor(show, { observer = false, onAgain = null, startAt = null, members = [], onStart = null, pay = null } = {}) {
+    this.startAt = startAt;
+    this.members = Array.isArray(members) ? members : [];
+    this.onStart = onStart;
+    this.show = show;
+    this.observer = observer;
+    this.onAgain = onAgain;
+    this.pay = pay;
+    this.T = [];
+    this.v = new Voice();
+    this.i = -1;
+    this.res = show.results;
+    this.best = show.best || "low";
+    this.demo = show.pid === "demo";
+    this.gain = { stellar: 0, astral: 0, ...show.gain };
+    this.phase = "waiting";
+    this.mode = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : setting("sceneMode");
+    this.bnr = (show.banner?.id && bannerById(show.banner.id)) || show.banner || {};
+    const room = Lobby.current;
+    this.prevFocus = room?.prevFocus || document.activeElement;
+    if (room && observer && room.st.lid === show.lid) room.onLeave = () => this.destroy();
+    this.order = this.res.map((x, i) => ({ x, i, rank: rankIdx(x.r) })).sort((a, b) => b.rank - a.rank || a.i - b.i);
+  }
+
+  begin() {
+    const onStart = this.onStart;
+    this.onStart = null;
+    try { onStart?.(); } catch (e) { console.warn(MOD, e); }
+  }
+
+  async start() {
+    const el = this.el = document.createElement("section");
+    el.tabIndex = -1;
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", "Synthèse");
+    el.addEventListener("click", ev => {
+      if (!this.el || ev.detail > 1) return;
+      const button = ev.target.closest("[data-a]");
+      if (button && !button.disabled) return this.act(button.dataset.a, button);
+      if (this.phase === "intro" || this.phase === "reveal") this.step();
+    });
+    el.addEventListener("error", ev => {
+      if (ev.target.matches?.(".gr-art img")) ev.target.remove();
+    }, true);
+    this._key = ev => this.onKey(ev);
+    document.addEventListener("keydown", this._key, true);
+    if (this.mode === "classic") return this.classic();
+
+    // La salle reste visible jusqu'à l'heure commune. Aucun média ne retarde le départ.
+    el.id = "gm-reveal";
+    const delay = Math.min(5000, Math.max(0, this.startAt - game.time.serverTime)) || 0;
+    const run = () => {
+      document.body.appendChild(el);
+      document.body.classList.add("gm-playing");
+      this.begin();
+      el.focus({ preventScroll: true });
+      if (this.mode === "instant") return this.results();
+      this.portal();
+    };
+    if (delay) {
+      this.T.push(setTimeout(() => {
+        if (!this.el) return;
+        try { run(); } catch (e) { console.error(MOD, e); this.destroy(); }
+      }, delay));
+    } else run();
+  }
+
+  onKey(ev) {
+    if (!this.el || document.querySelector(".gm-volpop")) return;
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      if (ev.repeat || this.phase === "waiting") return;
+      if (this._dc) this.cancelDecon();
+      else if (this.phase === "results") this.destroy();
+      else this.skip();
+    } else if (ev.key === "Tab" && this.el.isConnected) {
+      const area = this.el.querySelector(".gr-confirm") || this.el;
+      const actions = [...area.querySelectorAll("button:enabled")].filter(b => !b.hidden);
+      const idx = actions.indexOf(document.activeElement);
+      ev.preventDefault();
+      if (actions.length) actions[idx < 0 ? (ev.shiftKey ? actions.length - 1 : 0) : (idx + actions.length + (ev.shiftKey ? -1 : 1)) % actions.length].focus();
+    } else if ([" ", "Enter", "ArrowRight"].includes(ev.key)) {
+      if (!ev.repeat && this.el.contains(ev.target) && ev.target.closest?.("button,input,textarea,select")) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      if (ev.repeat) return;
+      if (this.phase === "intro" || this.phase === "reveal") this.step();
+      else if (this.phase === "portal") this.skip();
+    }
+  }
+
+  header(skip = false) {
+    const label = this.demo ? "Aperçu sans achat" : this.observer ? "Spectateur" : "Synthèse";
+    return `<header class="gr-strip"><div class="gr-meta">
+      <span class="gr-eyebrow">✦ &nbsp; ${label}</span>
+      <span>${esc(this.show.actor?.name)}</span><span>${esc(this.show.banner?.name)}</span>
+    </div>
+    <div class="gr-buttons">
+      ${this.members.length ? `<div class="gr-watch">${this.members.map(m => medal(m, { small: true })).join("")}</div>` : ""}
+      ${this.mode !== "instant" && asset("flip") ? '<button data-a="vol" title="Volume" aria-label="Volume"><i class="fa-solid fa-sliders"></i></button>' : ""}
+      ${skip ? '<button data-a="skip">Passer ›</button>' : '<button data-a="close" title="Fermer" aria-label="Fermer">×</button>'}
+    </div></header>`;
+  }
+
+  portal() {
+    this.phase = "portal";
+    const top = this.order[0].x;
+    const tint = rankColor(top.r);
+    const high = tierRank(top.tier) >= 2;
+    const shown = this.show.fake ? HINT[this.show.fake] : tint;
+    const travel = this.bnr.trip;
+    const duration = high ? 1450 : 920;
+    this.el.style.setProperty("--gr-hue", shown || tint);
+    this.el.innerHTML = `${this.header(true)}
+      <div class="gr-portal" data-a="skip">
+        <div class="gr-altar">${astrolabe}
+          <span class="gr-spark">✦</span><span class="gr-slash"></span>
+          <div class="gr-focus">${objectArt(top)}</div>
+        </div>
+        <div class="gr-portal-text"><span class="gr-eyebrow">${esc(travel?.on !== false && travel?.to ? travel.to : this.bnr.name)}</span>
+          <b>${esc(top.n)}</b><span>Rang ${esc(top.r)}${top.rar ? ` · ${esc(top.rar)}` : ""}</span></div>
+      </div>`;
+    this.v.play("cardWhoosh", { vol: 0.6 });
+    this.T.push(setTimeout(() => {
+      this.el.style.setProperty("--gr-hue", tint);
+      this.el.classList.add("gr-unsealed");
+      this.v.play(high ? "shimmer" : "flip", { vol: 0.55 });
+    }, high ? 590 : 360));
+    this.T.push(setTimeout(() => this.results(), duration));
+  }
+
   /* origine commune images / sons */
   base(lead = 0.08) { this.t0a = now() + lead; this.t0p = performance.now() + (lead + outLatency()) * 1000; } /* l'image attend que le son sorte vraiment des haut-parleurs */
   at(ms, fn) { this.T.push(setTimeout(() => { try { fn(); } catch (e) { console.error(MOD, e); } }, Math.max(0, this.t0p + ms - performance.now()))); }
@@ -113,45 +294,75 @@ export class Scene {
   clearT() { for (const t of this.T) clearTimeout(t); this.T = []; }
   hint() { return HINT[this.best] || HINT.low; }
   vid(cls, key, loop) { const v = this.el.querySelector(`video.${cls}`); const src = videoUrl(key); if (!src) { v.remove(); return null; } v.src = src; v.loop = !!loop; v.muted = true; v.playsInline = true; v.preload = "auto"; return v; }
-  vplay(v, { from = 0 } = {}) { if (!v) return; clearTimeout(v._pk); try { if (Math.abs(v.currentTime - from) > 0.04) v.currentTime = from; } catch (e) {} v.play().catch(() => {}); }
+  vplay(v, { from = 0 } = {}) { if (!v) return; clearTimeout(v._pk); try { if (Math.abs(v.currentTime - from) > 0.04) v.currentTime = from; } catch (e) { console.debug("gacha-manhwa", e); } v.play().catch(() => {}); }
   /** garde une vidéo « garée » à son point de départ : la prochaine lecture démarre sans recherche (≈ 100 ms gagnées) */
-  park(v, from) { if (!v) return; const go = () => { try { v.pause(); v.currentTime = from; } catch (e) {} }; v.addEventListener("loadeddata", go, { once: true }); v.addEventListener("ended", go); if (v.readyState >= 2) go(); }
+  park(v, from) { if (!v) return; const go = () => { try { v.pause(); v.currentTime = from; } catch (e) { console.debug("gacha-manhwa", e); } }; v.addEventListener("loadeddata", go, { once: true }); v.addEventListener("ended", go); if (v.readyState >= 2) go(); }
 
-  async start() {
+  async classic() {
+    this.phase = "loading";
+    this.classicEvents = new AbortController();
+    try { this.look = lookFor(this.bnr); }
+    catch (e) { console.debug(MOD, e); this.look = null; }
     const s = this.show; const b = s.banner || {};
-    const el = this.el = document.createElement("div"); el.id = "gm-scene"; el.className = `t-${this.best} ${this.observer ? "obs" : ""}`;
+    const el = this.el; el.id = "gm-scene"; el.className = `t-${this.best} ${this.observer ? "obs" : ""}`;
     el.style.setProperty("--hc", this.hint()); el.style.setProperty("--b1", b.color || "#6f8cff"); el.style.setProperty("--b2", b.color2 || "#f5c518");
     const muted = game.settings.get(MOD, "muted");
     el.innerHTML = `<video class="v-meteor"></video><div class="sky"></div><canvas class="hy"></canvas><canvas class="hy3"></canvas><video class="v-ring"></video><video class="v-portal"></video><canvas class="fx"></canvas><video class="v-burst"></video><video class="v-rings"></video><video class="v-smoke"></video><video class="v-glitter"></video><video class="v-rays"></video><div class="rays"></div><div class="stage"></div><video class="v-beam"></video><video class="v-flare"></video><video class="v-dust"></video><div class="flash"></div><div class="slash"></div><div class="vign"></div><div class="results"></div>
       <header class="hud"><div class="who"><i class="fa-solid fa-wand-magic-sparkles"></i><span>${this.observer ? `Synthèse de <b>${esc(s.actor?.name)}</b>` : `<b>${esc(s.actor?.name)}</b>`}</span><em>${esc(b.name)}</em></div><div class="btns"><button data-a="vol" title="Volume (musique / effets)"><i class="fa-solid fa-sliders"></i></button><button data-a="mute" title="Son">${muted ? '<i class="fa-solid fa-volume-xmark"></i>' : '<i class="fa-solid fa-volume-high"></i>'}</button><button data-a="skip" class="skip">${gi("fa-forward", "icSkip", "sk")}<span>PASSER</span></button></div></header>
       <div class="watchers">${(this.members || []).map(m => medal(m, { small: true })).join("")}</div><div class="tap">Cliquer pour continuer</div><div class="load"><i></i>Ouverture du portail…</div>`;
     document.body.appendChild(el);
-    /* 1.23 : la scène Foundry est entièrement cachée pendant la synthèse → on arrête son rendu (gros gain de fluidité), il reprend à la fermeture */
-    try { if (canvas?.ready && canvas.app?.ticker?.started) { canvas.app.ticker.stop(); this._tickStop = true; } } catch (e) { /* rien */ } document.body.classList.add("gm-playing");
-    this.fx = new FX(el.querySelector("canvas.fx"));
-    /* sons décodés et vidéos chargées en mémoire AVANT de commencer : sinon les images arrivent après le son */
-    await Promise.all([loadAll(SCENE_SND, 9000), Promise.race([prefetchVideos(), new Promise(r => setTimeout(r, 9000))])]); if (!this.el) return;
+    document.body.classList.add("gm-playing");
+    el.focus({ preventScroll: true });
+    const [flat, depth] = await Promise.all([
+      import("./hyper.js"), import("./hyper3d.js"),
+      setting("muted") ? null : loadAll(SCENE_SND, 9000),
+      Promise.race([prefetchVideos(), new Promise(r => setTimeout(r, 9000))])
+    ]);
+    if (!this.el || this.phase !== "loading") return;
+    this.classicLib = { ...flat, ...depth };
+    const { Hyper3D, introMap } = depth;
+    const signal = this.classicEvents.signal;
     this.vMeteor = this.vid("v-meteor", "vMeteor", true); this.vRing = this.vid("v-ring", "vRing", true); this.vPortal = this.vid("v-portal", "vPortal", true); this.vBurst = this.vid("v-burst", "vBurst", false); this.vBeam = this.vid("v-beam", "vBeam", false); this.vRings = this.vid("v-rings", "vRings", false); this.vSmoke = this.vid("v-smoke", "vSmoke", false); this.vGlitter = this.vid("v-glitter", "vGlitter", true); this.vRays = this.vid("v-rays", "vRays", true); this.vFlare = this.vid("v-flare", "vFlare", false); this.vDust = this.vid("v-dust", "vDust", true);
     this.park(this.vBeam, 4); this.park(this.vFlare, 0.2); this.park(this.vBurst, 0); this.park(this.vRings, 0); this.park(this.vSmoke, 0);
     const t = this.best; if (this.vPortal) this.vPortal.style.filter = FILTER.portal[t]; if (this.vRing) this.vRing.style.filter = FILTER.ring.low; if (this.vBeam) this.vBeam.style.filter = FILTER.beam[t]; if (this.vBurst) this.vBurst.style.filter = FILTER.burst[t];
     /* carte révélée : légère inclinaison 3D et reflet holographique qui suivent la souris */
     el.addEventListener("pointermove", ev => { const c = el.querySelector(".stage .card3d.flipped"); if (!c || this.phase !== "reveal") return; const r = c.getBoundingClientRect(); const px = (ev.clientX - r.left) / r.width, py = (ev.clientY - r.top) / r.height;
       const on = px > -0.35 && px < 1.35 && py > -0.25 && py < 1.25; const cx = Math.max(0, Math.min(1, px)), cy = Math.max(0, Math.min(1, py));
-      c.style.setProperty("--rx", on ? `${((cx - 0.5) * 16).toFixed(2)}deg` : "0deg"); c.style.setProperty("--ry", on ? `${((0.5 - cy) * 12).toFixed(2)}deg` : "0deg"); c.style.setProperty("--mx", `${(cx * 100).toFixed(1)}%`); c.style.setProperty("--my", `${(cy * 100).toFixed(1)}%`); c.classList.toggle("hov", on); });
-    el.addEventListener("pointerleave", () => { const c = el.querySelector(".stage .card3d"); if (!c) return; c.style.setProperty("--rx", "0deg"); c.style.setProperty("--ry", "0deg"); c.classList.remove("hov"); });
-    el.addEventListener("click", ev => { const a = ev.target.closest("[data-a]")?.dataset.a; if (a) return this.act(a, ev); if (this.phase === "intro" || this.phase === "reveal") this.step(); });
-    this._key = ev => { if (ev.key === "Escape") { ev.stopPropagation(); this.phase === "results" ? this.destroy() : this.skip(); } else if ((ev.key === " " || ev.key === "Enter" || ev.key === "ArrowRight") && (this.phase === "intro" || this.phase === "reveal") && !ev.target.closest?.("button,input,textarea,select")) { ev.preventDefault(); ev.stopPropagation(); this.step(); }
-      else if ((ev.key === " " || ev.key === "Enter") && ev.target.closest?.("button") && !this.el?.contains(ev.target)) { ev.preventDefault(); ev.stopPropagation(); } };   /* un bouton resté focalisé derrière la scène (Synthétiser ×10…) ne doit pas être « cliqué » au clavier */ document.addEventListener("keydown", this._key, true);
+      c.style.setProperty("--rx", on ? `${((cx - 0.5) * 16).toFixed(2)}deg` : "0deg"); c.style.setProperty("--ry", on ? `${((0.5 - cy) * 12).toFixed(2)}deg` : "0deg"); c.style.setProperty("--mx", `${(cx * 100).toFixed(1)}%`); c.style.setProperty("--my", `${(cy * 100).toFixed(1)}%`); c.classList.toggle("hov", on); }, { signal });
+    el.addEventListener("pointerleave", () => { const c = el.querySelector(".stage .card3d"); if (!c) return; c.style.setProperty("--rx", "0deg"); c.style.setProperty("--ry", "0deg"); c.classList.remove("hov"); }, { signal });
     /* Hyperligne 3D (repli 2D si WebGL indisponible ou désactivé) */
-    if (game.settings.get(MOD, "anim3d") !== false) this.hy3 = await Promise.race([Hyper3D.create(el.querySelector("canvas.hy3"), { hint: this.show.fake ? HINT[this.show.fake] : this.hint(), tier: this.show.fake || this.best, real: this.show.fake ? { hint: this.hint(), tier: this.best } : null, map: introMap(tierRank(this.best) >= 2), look: this.look }), new Promise(r => setTimeout(() => r(null), 7000))]);
-    if (!this.el) { this.hy3?.destroy(); return; }
+    if (setting("anim3d") !== false) {
+      let timedOut = false, timer;
+      const model = Hyper3D.create(el.querySelector("canvas.hy3"), {
+        hint: this.show.fake ? HINT[this.show.fake] : this.hint(),
+        tier: this.show.fake || this.best,
+        real: this.show.fake ? { hint: this.hint(), tier: this.best } : null,
+        map: introMap(tierRank(this.best) >= 2), look: this.look
+      }).then(h => {
+        if (timedOut || this.phase !== "loading" || !this.el) { h?.destroy(); return null; }
+        return h;
+      });
+      try {
+        this.hy3 = await Promise.race([model, new Promise(r => {
+          timer = setTimeout(() => { timedOut = true; r(null); }, 7000);
+        })]);
+      } finally { clearTimeout(timer); }
+    }
+    if (!this.el || this.phase !== "loading") return;
     await this.ready([this.vMeteor, this.vRing, this.vPortal, this.vBurst, this.vBeam, this.vRings, this.vFlare, this.vSmoke, this.vGlitter, this.vRays, this.vDust].filter(Boolean), 4000);
+    if (!this.el || this.phase !== "loading") return;
     if (this.startAt) { const wait = this.startAt - game.time.serverTime; if (wait > 0) await new Promise(r => setTimeout(r, Math.min(wait, 5000))); }
-    if (!this.el) return; el.classList.add("on"); el.querySelector(".load")?.remove(); try { this.onStart?.(); } catch (e) {} this.intro();
+    if (!this.el || this.phase !== "loading") return;
+    this.fx = new FX(el.querySelector("canvas.fx"));
+    el.classList.add("on");
+    el.querySelector(".load")?.remove();
+    this.begin();
+    this.intro();
   }
   ready(media, timeout) { return Promise.race([Promise.all(media.map(m => new Promise(r => { if (m.readyState >= 3) return r(); const f = () => r(); m.addEventListener("canplaythrough", f, { once: true }); m.addEventListener("error", f, { once: true }); try { m.load(); } catch (e) { r(); } }))), new Promise(r => setTimeout(r, timeout))]); }
 
   intro() {
+    const { Hyper, HY, HY3, introMap, realT } = this.classicLib;
     const el = this.el, fx = this.fx, H = this.hint(), t = this.best, high = tierRank(t) >= 2;
     this.phase = "intro"; this.base(0.12); const M = introMap(high), R = o => realT(M, o);
     this.v.startMusic(high ? "callSSR" : "callSR", 0.6, { when: this.t0a, fadeIn: 1.4 });
@@ -204,10 +415,10 @@ export class Scene {
     if (x.tier !== "S") this.splash(x, 900); this.at(x.tier === "S" ? 4500 : 7000, () => this.next());
   }
   /** vidéo d'effet : la montre (opacité o) et la lance depuis `from`, ou la cache */
-  fx2(v, o, { from = 0, ms = 500 } = {}) { if (!v) return; if (o > 0) { this.vplay(v, { from }); } v.style.transition = `opacity ${ms}ms`; v.style.opacity = o; if (!o) { clearTimeout(v._pk); v._pk = setTimeout(() => { try { v.pause(); } catch (e) {} }, ms + 50); } }
-  flareHit(o = 1) { const v = this.vFlare; if (!v) return; o *= 0.8; this.vplay(v, { from: 0.2 }); v.style.transition = "none"; v.style.opacity = o; void v.offsetWidth; v.style.transition = "opacity 2.2s ease-in"; v.style.opacity = 0; v._pk = setTimeout(() => { try { v.pause(); v.currentTime = 0.2; } catch (e) {} }, 2350); }
+  fx2(v, o, { from = 0, ms = 500 } = {}) { if (!v) return; if (o > 0) { this.vplay(v, { from }); } v.style.transition = `opacity ${ms}ms`; v.style.opacity = o; if (!o) { clearTimeout(v._pk); v._pk = setTimeout(() => { try { v.pause(); } catch (e) { console.debug("gacha-manhwa", e); } }, ms + 50); } }
+  flareHit(o = 1) { const v = this.vFlare; if (!v) return; o *= 0.8; this.vplay(v, { from: 0.2 }); v.style.transition = "none"; v.style.opacity = o; void v.offsetWidth; v.style.transition = "opacity 2.2s ease-in"; v.style.opacity = 0; v._pk = setTimeout(() => { try { v.pause(); v.currentTime = 0.2; } catch (e) { console.debug("gacha-manhwa", e); } }, 2350); }
   flash(o = 0.9, ms = 520) { o *= 0.65; const f = this.el.querySelector(".flash"); f.style.transition = "none"; f.style.opacity = o; void f.offsetWidth; f.style.transition = `opacity ${ms}ms ease-out`; f.style.opacity = 0; }
-  beam(o = 0.9, ms = 900) { const v = this.vBeam; if (!v) return this.flash(o, ms); o *= 0.75; this.vplay(v, { from: 4 }); v.style.transition = "none"; v.style.opacity = o; void v.offsetWidth; v.style.transition = `opacity ${ms}ms ease-in`; v.style.opacity = 0; v._pk = setTimeout(() => { try { v.pause(); v.currentTime = 4; } catch (e) {} }, ms + 120); }
+  beam(o = 0.9, ms = 900) { const v = this.vBeam; if (!v) return this.flash(o, ms); o *= 0.75; this.vplay(v, { from: 4 }); v.style.transition = "none"; v.style.opacity = o; void v.offsetWidth; v.style.transition = `opacity ${ms}ms ease-in`; v.style.opacity = 0; v._pk = setTimeout(() => { try { v.pause(); v.currentTime = 4; } catch (e) { console.debug("gacha-manhwa", e); } }, ms + 120); }
   shake(lv = 1) { this.el.classList.remove("shake1", "shake2", "shake3"); void this.el.offsetWidth; this.el.classList.add(`shake${lv}`); }
 
   next({ instant = false } = {}) {
@@ -276,7 +487,7 @@ export class Scene {
   splash(x, ms) {
     this.at(ms, () => { const el = this.el; if (!el) return; el.querySelector(".splash")?.remove(); const d = document.createElement("div"); d.className = `splash t-${x.tier}`; d.style.setProperty("--rc", rankColor(x.r));
       const sub = [x.rar, x.cat].filter(Boolean).map(esc).join(" · ");
-      const art = x.pic ? `<img class="pic" src="${esc(x.pic)}" alt="" draggable="false">` : `<i class="ico" style="--ico:url('${esc(x.icon)}')"></i>`;
+      const art = x.motif != null ? objectArt(x) : x.pic ? `<img class="pic" src="${esc(x.pic)}" alt="" draggable="false">` : `<i class="ico" style="--ico:url('${esc(x.icon)}')"></i>`;
       d.innerHTML = `<div class="sp-bg"></div><div class="sp-streaks"><i></i><i></i><i></i><i></i><i></i></div><div class="sp-art"><div class="sp-halo"></div><div class="sp-rays"></div><div class="sp-ring"></div>${art}</div>
         <div class="sp-info"><div class="sp-rk">${rankEmblem(x.r, "big")}<span class="stars">${"✦".repeat(STARS[x.tier] || 5)}</span></div><h1 class="sp-nm">${esc(x.n)}</h1>${sub ? `<div class="sp-sub">${sub}</div>` : ""}${x.desc ? `<blockquote>${esc(x.desc)}</blockquote>` : ""}<em class="sp-stamp ${x.dup ? "dup" : "new"}">${x.dup ? (x.frag ? `Doublon · +${x.frag.n} ${esc(fragName(x.frag.c))}` : "Doublon") : "Nouvelle acquisition"}</em></div>`;
       el.appendChild(d); void d.offsetWidth; d.classList.add("on"); el.querySelector(".stage")?.classList.add("away");
@@ -285,86 +496,255 @@ export class Scene {
       this.at(ms + 520, () => { this.snd("flip", 0, { vol: 0.5 }); this.shake(1); this.fx.wave(rankColor(x.r), 700, 4, 0.5); }); });
     this.snd("cardWhoosh", ms, { vol: 0.7 });
   }
-  act(a, ev) { if (a === "vol") return volPop(ev?.target?.closest("[data-a]") || this.el.querySelector('[data-a="vol"]')); if (a === "skip") return this.phase === "results" ? this.destroy() : this.skip(); if (a === "mute") { const m = toggleMute(); this.el.querySelector('[data-a="mute"]').innerHTML = m ? '<i class="fa-solid fa-volume-xmark"></i>' : '<i class="fa-solid fa-volume-high"></i>'; } if (a === "close") return this.destroy(); if (a === "pick") return this.pick(ev?.target?.closest("[data-i]")); if (a === "dcSel" || a === "dcAll") return this.deconAsk(a === "dcAll"); if (a === "dcNo") return this.el.querySelector(".dconf")?.remove(); if (a === "dcOk") return this.deconGo(); if (a === "again1" || a === "again10") { if (this._again) return; this._again = true; this.el?.querySelectorAll('[data-a^="again"]').forEach(b => b.disabled = true); const n = a === "again10" ? 10 : 1; const again = this.onAgain; this.onAgain = null; this.destroy(); again?.(n); } }
-  skip() { this.el?.querySelector(".trip")?.remove(); this.hy?.destroy(); this.hy = null; this.el?.classList.remove("hy-on", "hy-out"); this.clearT(); this.v.stopFx(); this.fx.clear(); this.results(); }
+  act(a, button) {
+    if (this._dc && !["dcNo", "dcOk"].includes(a)) return;
+    if (a === "vol") return volPop(button);
+    if (a === "skip") return this.skip();
+    if (a === "mute") {
+      const m = toggleMute();
+      button.innerHTML = m ? '<i class="fa-solid fa-volume-xmark"></i>' : '<i class="fa-solid fa-volume-high"></i>';
+      return;
+    }
+    if (a === "close") return this.destroy();
+    if (a === "pick") return this.pick(button);
+    if (a === "dcSel" || a === "dcAll") return this.deconAsk(a === "dcAll", button);
+    if (a === "dcNo") return this.cancelDecon();
+    if (a === "dcOk") return this.deconGo();
+    if ((a === "again1" || a === "again10") && !this.observer && this.onAgain) {
+      const again = this.onAgain;
+      this.onAgain = null;
+      this.destroy();
+      again(a === "again10" ? 10 : 1);
+    }
+  }
 
-  /** fin de la scène pour le joueur qui a tiré : l'annonce aux autres peut partir */
-  releaseAnn() { if (this._annDone || this.observer || !this.show?.pid || this.show.pid === "demo") return; this._annDone = true; import("./engine.js").then(m => m.gmDo("annNow", { pid: this.show.pid })).catch(() => {}); }
+  skip() {
+    if (!this.el || this.phase === "results") return;
+    this.mode = "instant";
+    this.results();
+  }
+
+  releaseAnn() {
+    if (this._annDone || this.show?.announce === false || this.observer || !this.show?.pid || this.demo) return;
+    this._annDone = true;
+    import("./engine.js").then(m => m.gmDo("annNow", { pid: this.show.pid })).catch(() => {});
+  }
+
+  canConvert(x) {
+    return !this.observer && (this.demo || (this.show.actor?.uuid && x.item)) && !x.decon && !x.frag;
+  }
+
+  tile({ x, i }, index) {
+    const selectable = this.canConvert(x);
+    const tag = selectable ? "button" : "div";
+    const attributes = selectable ? 'data-a="pick" aria-pressed="false"' : "";
+    const status = x.frag ? `+${esc(x.frag.n)} ${esc(fragName(x.frag.c))}` : x.dup ? "Doublon" : "Nouveau";
+    const rarity = [x.rar, x.cat].filter(Boolean).map(esc).join(" · ");
+    return `<${tag} class="gr-tile${x.dup ? " gr-dup" : ""}${tierRank(x.tier) >= 2 ? " gr-rare" : ""}" data-i="${i}" ${attributes}
+      title="${esc(x.n)}${x.desc ? " · " + esc(x.desc) : ""}"
+      style="--gr-rank:${esc(rankColor(x.r))};--gr-delay:${index * 46}ms">
+      <span class="gr-rank" aria-label="Rang ${esc(x.r)}">${esc(x.r)}</span>
+      <span class="gr-tick" aria-hidden="true">✓</span>
+      ${objectArt(x)}
+      <span class="gr-caption">
+        <b>${esc(x.n)}</b>
+        ${this.res.length === 1 && rarity ? `<span class="gr-rarity">${rarity}</span>` : ""}
+        ${this.res.length === 1 && x.desc ? `<span class="gr-description">${esc(x.desc)}</span>` : ""}
+        <span class="gr-status">${x.feat ? "✦ " : ""}${status}</span>
+      </span>
+    </${tag}>`;
+  }
+
+  price(n) {
+    if (this.pay === "ticket") return ` · ${n} tirage${n > 1 ? "s" : ""} en tickets`;
+    const cost = this.bnr.cost?.["x" + n];
+    return this.pay === "gold" && cost != null ? ` · ${fmt(cost)} Gold` : "";
+  }
+
   results() {
-    this.releaseAnn(); this.clearT(); this.el.querySelector(".trip")?.remove(); this.phase = "results"; this.base(0.05); const el = this.el; el.classList.remove("p-charge", "ring-in", "dark", "black", "prism", "rainbow", "aura"); el.classList.add("p-results");
-    for (const v of [this.vGlitter, this.vRays, this.vSmoke, this.vRings]) this.fx2(v, 0, { ms: 300 }); this.fx2(this.vDust, 0.55, { ms: 1200 });
-    el.querySelector(".splash")?.remove(); el.querySelector(".stage").classList.remove("away"); el.querySelector(".stage").innerHTML = ""; el.querySelector(".tap").classList.remove("on");
-    el.querySelector('[data-a="skip"]').innerHTML = '<i class="fa-solid fa-xmark"></i><span>FERMER</span>';
-    const R = this.res; const order = R.map((x, i) => ({ x, i })).sort((a, b) => rankIdx(b.x.r) - rankIdx(a.x.r) || a.i - b.i); const per = R.length > 5 ? Math.ceil(R.length / 2) : R.length;
-    const rows = []; for (let j = 0; j < order.length; j += per) rows.push(order.slice(j, j + per));
-    const canDc = !this.observer && (!!this.show.actor?.uuid || this.show.pid === "demo"); const dcOk = x => canDc && (x.item || this.show.pid === "demo") && !x.decon && !x.frag;
-    const tile = ({ x, i }, k) => `<div class="tile t-${x.tier}${dcOk(x) ? " dc" : ""}${x.dup ? " isdup" : ""}" data-i="${i}" ${dcOk(x) ? `data-a="pick" title="Sélectionner pour déconstruire"` : ""} style="--rc:${rankColor(x.r)};--d:${k * 70}ms"><span class="pickmk"><i class="fa-solid fa-check"></i></span><span class="cn tl">${CORNER}</span><span class="cn br">${CORNER}</span><div class="em"><div class="badge">${rankEmblem(x.r)}</div><div class="stars">${"✦".repeat(STARS[x.tier] || 3)}</div><div class="nm">${esc(x.n)}</div></div><div class="pic">${x.pic ? `<img src="${esc(x.pic)}" alt="" draggable="false">` : `<i class="ico" style="--ico:url('${esc(x.icon)}')"></i>`}</div>${x.dup ? `<span class="tg dup${x.frag ? " cv" : ""}"${x.frag ? ` data-c="${x.frag.c}" data-n="${x.frag.n}"` : ""}><b class="w">Doublon</b>${x.frag ? `<b class="f">+${x.frag.n} <i class="fr ${x.frag.c}"></i></b>` : ""}</span>` : '<span class="nw" title="Nouvel objet"></span>'}</div>`;
-    let k = 0; const g = this.show.gain || {};
-    const nNew = R.filter(x => !x.dup).length, nDup = R.length - nNew;
-    el.querySelector(".results").innerHTML = `<div class="rhead"><i class="fa-solid fa-wand-magic-sparkles"></i> RÉSULTATS DE LA SYNTHÈSE</div>${R.length > 1 ? `<div class="rsum"><span class="new">${nNew} nouveau${nNew > 1 ? "x" : ""}</span><span>${nDup} doublon${nDup > 1 ? "s" : ""}</span></div>` : ""}<div class="grid n${R.length > 1 ? 10 : 1}">${rows.map(r => `<div class="row">${r.map(x => tile(x, k++)).join("")}</div>`).join("")}</div>
-      <div class="rfoot">${g.stellar || g.astral ? `<div class="gain">${g.stellar ? `<span data-g="stellar"><i class="fr stellar"></i>+<b>${g.stellar}</b> ${esc(fragName("stellar"))}</span>` : ""}${g.astral ? `<span data-g="astral"><i class="fr astral"></i>+<b>${g.astral}</b> ${esc(fragName("astral"))}</span>` : ""}</div>` : ""}
-      ${R.some(dcOk) ? `<div class="decon"><span class="dtxt"><i class="fa-solid fa-atom"></i> Clique sur une carte pour la choisir, puis déconstruis-la en ${esc(fragName("stellar"))} / ${esc(fragName("astral"))}.</span><button data-a="dcSel" disabled><i class="fa-solid fa-burst"></i> Déconstruire la sélection</button><button data-a="dcAll" class="dall"><i class="fa-solid fa-atom"></i> Tout déconstruire</button></div>` : ""}
-      <div class="acts">${this.observer || !this.onAgain ? "" : `<button data-a="again1"><i class="fa-solid fa-wand-magic-sparkles"></i> Synthétiser ×1</button><button data-a="again10" class="gold"><i class="fa-solid fa-wand-magic-sparkles"></i> Synthétiser ×10</button>`}<button data-a="close">Fermer</button></div></div>`;
-    this.fitResults(); if (!this._fitRO) { this._fitRO = () => this.fitResults(); window.addEventListener("resize", this._fitRO); }
-    /* doublons : l'objet se change en fragments qui filent vers le compteur */
-    const cv = [...el.querySelectorAll(".results .tg.cv")], acc = { stellar: 0, astral: 0 }, t0 = R.length * 70 + 650;
-    cv.forEach((tg, j) => this.at(t0 + j * 260, () => { tg.classList.add("on"); const c = tg.dataset.c, n = Number(tg.dataset.n) || 0, dst = el.querySelector(`.rfoot .gain [data-g="${c}"]`); if (!dst) return;
-      const a = tg.getBoundingClientRect(), b = dst.getBoundingClientRect(); for (let k = 0; k < Math.min(5, n); k++) { const f = document.createElement("i"); f.className = `fr ${c} gm-fly`; f.style.left = a.left + a.width / 2 + "px"; f.style.top = a.top + a.height / 2 + "px"; el.appendChild(f);
-        f.animate([{ transform: "translate(-50%,-50%) scale(1.4)", opacity: 1 }, { transform: `translate(calc(-50% + ${(b.left + 22 - a.left - a.width / 2) * 0.5 + (k - 2) * 26}px), calc(-50% + ${(b.top - a.top) * 0.35 - 60}px)) scale(1.1)`, opacity: 1, offset: 0.45 }, { transform: `translate(calc(-50% + ${b.left + 22 - a.left - a.width / 2}px), calc(-50% + ${b.top + b.height / 2 - a.top - a.height / 2}px)) scale(.6)`, opacity: .2 }], { duration: 720 + k * 60, easing: "cubic-bezier(.5,0,.3,1)", fill: "forwards" }).onfinish = () => f.remove(); }
-      this.at(t0 + j * 260 + 700, () => { acc[c] += n; dst.classList.remove("bump"); void dst.offsetWidth; dst.classList.add("bump"); }); }));
-    this.at(t0 + cv.length * 260 + 800, () => { for (const c of ["stellar", "astral"]) { const b = el.querySelector(`.rfoot .gain [data-g="${c}"] b`); if (b) b.textContent = g[c] || 0; } });
-    for (let i = 0; i < R.length; i++) this.snd("flip", i * 70 + 60, { vol: 0.25 });
-    if (g.stellar || g.astral) this.snd(g.astral ? "dupRare" : "dupBasic", R.length * 70 + 650 + 700, { vol: 0.8 });
-    const bestTile = R.reduce((m, x) => tierRank(x.tier) > m ? tierRank(x.tier) : m, 0); if (bestTile >= 2) this.at(R.length * 70 + 200, () => this.fx.burst(this.hint(), 110, 9, 1400));
-    this.v.soften(0.4);   /* partie douce de la musique, en boucle (jamais le retour au début intense) */
+    if (!this.el || this.phase === "results") return;
+    this.phase = "results";
+    this.begin();
+    this.releaseAnn();
+    this.endEffects();
+    const el = this.el;
+    if (!el.isConnected) document.body.appendChild(el);
+    el.id = "gm-reveal";
+    el.className = this.mode === "instant" ? "gr-static" : "gr-arrival";
+    const n = this.res.length;
+    const dup = this.res.filter(x => x.dup).length;
+    const total = n - dup;
+    const some = this.res.some(x => this.canConvert(x));
+    const again = !this.observer && this.onAgain;
+    el.innerHTML = `${this.header()}
+      <div class="gr-summary" role="status">
+        <div class="gr-eyebrow">${this.demo ? "Simulation" : "Synthèse terminée"}</div>
+        <h2>${this.demo ? "Aperçu des récompenses" : n > 1 ? "Récompenses" : "Récompense"}</h2>
+        <div class="gr-totals">${n > 1 ? `<span>${total} nouveau${total > 1 ? "x" : ""} · ${dup} doublon${dup > 1 ? "s" : ""}</span>` : ""}
+          <span class="gr-gain">${gainHTML(this.gain)}</span>
+        </div>
+      </div>
+      <div class="gr-grid${n === 1 ? " gr-one" : ""}">${this.order.map((entry, k) => this.tile(entry, k)).join("")}</div>
+      <footer>
+        ${some ? `<div class="gr-convert">
+          <span>Sélectionne les objets à convertir en fragments.</span>
+          <div class="gr-buttons"><button data-a="dcSel" disabled>Déconstruire</button><button data-a="dcAll">Tout déconstruire</button></div>
+        </div>` : ""}
+        <div class="gr-buttons">
+          <button data-a="close">${this.demo ? "Fin de l’aperçu" : "Fermer"}</button>
+          ${again ? `<button data-a="again1">Synthèse ×1${this.price(1)}</button><button data-a="again10" class="gr-main">Synthèse ×10${this.price(10)}</button>` : ""}
+        </div>
+      </footer>`;
+    el.focus({ preventScroll: true });
+    if (this.mode === "classic") this.v.soften(0.4);
+    else this.v.stopMusic(0.25);
+    if (this.mode !== "instant" && (this.gain.stellar || this.gain.astral)) this.v.play(this.gain.astral ? "dupRare" : "dupBasic", { vol: 0.6 });
   }
-  /* ── déconstruction des objets obtenus (en fragments) ── */
-  pick(tile) { if (!tile || tile.classList.contains("gone")) return; tile.classList.toggle("sel"); this.dcBtn(); }
-  dcBtn() { const n = this.el.querySelectorAll(".results .tile.sel").length; const b = this.el.querySelector('.results [data-a="dcSel"]'); if (b) { b.disabled = !n; b.innerHTML = `<i class="fa-solid fa-burst"></i> Déconstruire la sélection${n ? ` (${n})` : ""}`; } }
-  deconAsk(all) {
-    const el = this.el; const tiles = all ? [...el.querySelectorAll(".results .tile.dc:not(.gone)")] : [...el.querySelectorAll(".results .tile.sel:not(.gone)")]; if (!tiles.length) return;
-    const xs = tiles.map(t => this.res[Number(t.dataset.i)]); this._dc = tiles; const g = { stellar: 0, astral: 0 }; for (const x of xs) { const f = fragFor(x.r); g[f.c] += f.n; }
-    const high = xs.filter(x => tierRank(x.tier) >= 2);
-    el.querySelector(".dconf")?.remove(); const d = document.createElement("div"); d.className = "dconf";
-    d.innerHTML = `<div class="dbox${high.length ? " warn" : ""}"><h3><i class="fa-solid fa-atom"></i> ${all ? "Tout déconstruire" : "Déconstruire"}</h3><p>${xs.length} objet${xs.length > 1 ? "s" : ""} ${xs.length > 1 ? "seront transformés" : "sera transformé"} en poussière d'étoile :</p>
-      <div class="dgain">${g.stellar ? `<span><i class="fr stellar"></i> +${g.stellar} ${esc(fragName("stellar"))}</span>` : ""}${g.astral ? `<span><i class="fr astral"></i> +${g.astral} ${esc(fragName("astral"))}</span>` : ""}</div>
-      ${high.length ? `<div class="dwarn"><i class="fa-solid fa-triangle-exclamation"></i><div><b>Attention : ${high.length} objet${high.length > 1 ? "s" : ""} de rang S ou plus</b><span>${high.map(x => `${rankEmblem(x.r, "mini")} ${esc(x.n)}`).join("<br>")}</span></div></div>` : ""}
-      <p class="dnote">L'objet disparaît de la fiche. Impossible d'annuler.</p><div class="dbt"><button data-a="dcNo">Annuler</button><button data-a="dcOk" class="${high.length ? "danger" : "gold"}"><i class="fa-solid fa-burst"></i> Déconstruire</button></div></div>`;
-    el.querySelector(".results").appendChild(d);
+
+  pick(tile) {
+    if (!this.canConvert(this.res[Number(tile.dataset.i)])) return;
+    tile.setAttribute("aria-pressed", tile.getAttribute("aria-pressed") !== "true" ? "true" : "false");
+    this.dcBtn();
   }
+
+  dcBtn() {
+    const count = this.el.querySelectorAll('.gr-tile[aria-pressed="true"]').length;
+    const b = this.el.querySelector('[data-a="dcSel"]');
+    if (!b) return;
+    b.disabled = !count;
+    b.textContent = count ? `Déconstruire (${count})` : "Déconstruire";
+    if (!this.res.some(x => this.canConvert(x))) this.el.querySelector(".gr-convert")?.remove();
+  }
+
+  deconAsk(all, source) {
+    if (this._dc || this.observer) return;
+    const selector = all ? '[data-a="pick"]' : '.gr-tile[aria-pressed="true"]';
+    const tiles = [...this.el.querySelectorAll(selector)].filter(t => this.canConvert(this.res[Number(t.dataset.i)]));
+    if (!tiles.length) return;
+    const xs = tiles.map(t => this.res[Number(t.dataset.i)]);
+    const gain = { stellar: 0, astral: 0 };
+    for (const x of xs) { const f = fragFor(x.r); gain[f.c] += f.n; }
+    const modal = document.createElement("section");
+    modal.className = "gr-confirm";
+    modal.setAttribute("role", "alertdialog");
+    modal.setAttribute("aria-label", "Confirmer la déconstruction");
+    modal.setAttribute("aria-modal", "true");
+    const high = xs.some(x => tierRank(x.tier) >= 2);
+    modal.innerHTML = `<div class="gr-box">
+      <span class="gr-eyebrow">${this.demo ? "Simulation" : "Déconstruction"}</span>
+      <h2>Convertir ${xs.length} objet${xs.length > 1 ? "s" : ""} ?</h2>
+      <ul>${xs.map(x => `<li><strong style="color:${esc(rankColor(x.r))}">${esc(x.r)}</strong>${esc(x.n)}</li>`).join("")}</ul>
+      <div class="gr-gain">${gainHTML(gain)}</div>
+      ${high ? '<p class="gr-alert">Ta sélection contient un objet de haut rang.</p>' : ""}
+      <p>${this.demo ? "Cet aperçu ne modifie pas ta fiche." : "Chaque unité sélectionnée sera retirée de ta fiche. Cette action est définitive."}</p>
+      <div class="gr-buttons"><button data-a="dcNo">Annuler</button><button data-a="dcOk" class="gr-danger">Déconstruire</button></div>
+    </div>`;
+    this._dc = { modal, tiles, xs, source, gain };
+    this.el.appendChild(modal);
+    modal.querySelector('[data-a="dcNo"]').focus();
+  }
+
+  cancelDecon() {
+    if (!this._dc || this._dc.busy) return;
+    const { modal, source } = this._dc;
+    this._dc = null;
+    modal.remove();
+    (source.disabled || !source.isConnected ? this.el : source)?.focus({ preventScroll: true });
+  }
+
   async deconGo() {
-    const el = this.el; const tiles = this._dc || []; el.querySelector(".dconf")?.remove(); if (!tiles.length) return; const xs = tiles.map(t => this.res[Number(t.dataset.i)]);
-    let res; if (this.show.pid === "demo") { res = { gain: { stellar: 0, astral: 0 }, done: xs.map(x => { const f = fragFor(x.r); return { item: x.item || x.id, c: f.c, n: f.n }; }) }; for (const d of res.done) res.gain[d.c] += d.n; }
-    else res = await (await import("./engine.js")).gmDo("decon", { actor: this.show.actor.uuid, items: xs.map(x => ({ item: x.item, stack: !!x.stack })) });
-    if (!res || !this.el) return;
-    const g = this.show.gain ||= { stellar: 0, astral: 0 }; let foot = el.querySelector(".rfoot .gain"); if (!foot) { foot = document.createElement("div"); foot.className = "gain"; el.querySelector(".rfoot").prepend(foot); }
-    for (const c of ["stellar", "astral"]) if (res.gain[c] && !foot.querySelector(`[data-g="${c}"]`)) foot.insertAdjacentHTML("beforeend", `<span data-g="${c}"><i class="fr ${c}"></i>+<b>${g[c] || 0}</b> ${esc(fragName(c))}</span>`);
-    tiles.forEach(t => t.classList.remove("sel")); const left = [...xs]; tiles.forEach((tile, j) => { const x = xs[j]; const d = res.done.find(z => z.item === (x.item || x.id) && left.includes(x)); if (!d) return; left.splice(left.indexOf(x), 1); x.decon = true;
-      setTimeout(() => { if (!this.el) return; tile.classList.remove("sel", "dc"); tile.classList.add("gone"); tile.insertAdjacentHTML("beforeend", '<span class="dcl"><i class="fa-solid fa-atom"></i> Déconstruit</span>'); tile.removeAttribute("data-a"); const dst = foot.querySelector(`[data-g="${d.c}"]`); this.fly(tile, dst, d.c, d.n);
-        setTimeout(() => { g[d.c] = (g[d.c] || 0) + d.n; const b = dst?.querySelector("b"); if (b) b.textContent = g[d.c]; dst?.classList.remove("bump"); void dst?.offsetWidth; dst?.classList.add("bump"); }, 700); }, j * 140); });
-    this.snd("dupBasic", 200, { vol: 0.7 }); this._dc = null; this.dcBtn();
-    if (!el.querySelector(".results .tile.dc")) el.querySelector(".results .decon")?.remove();
+    const dc = this._dc;
+    if (!dc || dc.busy || this.observer) return;
+    dc.busy = true;
+    dc.modal.querySelectorAll("button").forEach(b => b.disabled = true);
+    dc.modal.querySelector('[data-a="dcOk"]').textContent = "Conversion…";
+    const { xs, tiles } = dc;
+    const items = xs.map(x => ({ item: x.item || x.id, stack: !!x.stack }));
+    try {
+      const res = this.demo
+        ? { gain: dc.gain, done: items }
+        : await (await import("./engine.js")).gmDo("decon", { pid: this.show.pid, actor: this.show.actor.uuid, items });
+      if (!res || !this.el) return;
+      const done = [...res.done];
+      for (let j = 0; j < xs.length; j++) {
+        const i = done.findIndex(z => z.item === items[j].item);
+        if (i < 0) continue;
+        done.splice(i, 1);
+        xs[j].decon = true;
+        const tile = tiles[j];
+        tile.disabled = true;
+        tile.removeAttribute("data-a");
+        tile.removeAttribute("aria-pressed");
+        tile.querySelector(".gr-status").textContent = "Déconstruit";
+      }
+      for (const cur of ["stellar", "astral"]) this.gain[cur] += res.gain[cur] || 0;
+      this.el.querySelector(".gr-totals .gr-gain").innerHTML = gainHTML(this.gain);
+      this.dcBtn();
+      if (this.mode !== "instant") this.v.play("dupBasic", { vol: 0.6 });
+    } catch (e) {
+      console.error(MOD, e);
+      ui.notifications.error("Conversion interrompue. Vérifie ton inventaire avant de réessayer.");
+    } finally {
+      dc.busy = false;
+      this.cancelDecon();
+    }
   }
-  /** petites particules de fragments qui filent d'une carte vers le compteur */
-  fly(from, dst, c, n) { if (!dst) return; const el = this.el; const a = from.getBoundingClientRect(), b = dst.getBoundingClientRect();
-    for (let k = 0; k < Math.min(6, Math.max(2, n)); k++) { const f = document.createElement("i"); f.className = `fr ${c} gm-fly`; f.style.left = a.left + a.width / 2 + "px"; f.style.top = a.top + a.height / 2 + "px"; el.appendChild(f);
-      f.animate([{ transform: "translate(-50%,-50%) scale(1.4)", opacity: 1 }, { transform: `translate(calc(-50% + ${(b.left + 22 - a.left - a.width / 2) * 0.5 + (k - 2) * 26}px), calc(-50% + ${(b.top - a.top) * 0.35 - 60}px)) scale(1.1)`, opacity: 1, offset: 0.45 }, { transform: `translate(calc(-50% + ${b.left + 22 - a.left - a.width / 2}px), calc(-50% + ${b.top + b.height / 2 - a.top - a.height / 2}px)) scale(.6)`, opacity: .2 }], { duration: 720 + k * 60, easing: "cubic-bezier(.5,0,.3,1)", fill: "forwards" }).onfinish = () => f.remove(); } }
-  /** la grille des résultats se réduit pour tenir dans l'écran (petites fenêtres, zoom Windows) */
-  fitResults() { const el = this.el, g = el?.querySelector(".results .grid"); if (!g) return; g.style.scale = ""; g.style.translate = "";
-    const top = Math.max(el.querySelector(".results .rhead")?.getBoundingClientRect().bottom || 0, el.querySelector(".results .rsum")?.getBoundingClientRect().bottom || 0) + 14, bot = (el.querySelector(".results .rfoot")?.getBoundingClientRect().top || window.innerHeight) - 14;
-    const r = g.getBoundingClientRect(), k = Math.max(0.4, Math.min(1, (window.innerWidth - 40) / r.width, (bot - top) / r.height)); if (k < 1) g.style.scale = String(k);
-    const r2 = g.getBoundingClientRect(), dy = (top + bot) / 2 - (r2.top + r2.bottom) / 2; if (Math.abs(dy) > 2) g.style.translate = `0 ${Math.round(dy)}px`; }
-  destroy() { document.body.classList.remove("gm-playing"); try { if (this._tickStop) { this._tickStop = false; canvas?.app?.ticker?.start(); } } catch (e) { /* rien */ } this.releaseAnn(); if (this._fitRO) window.removeEventListener("resize", this._fitRO); this.hy?.destroy(); this.hy = null; this.hy3?.destroy(); this.hy3 = null; this.clearT(); this.v.stopFx(); this.v.stopMusic(0.6); this.fx?.destroy(); document.removeEventListener("keydown", this._key, true); const el = this.el; this.el = null; if (el) { el.classList.add("out"); setTimeout(() => el.remove(), 450); } if (Scene.current === this) Scene.current = null; Hooks.callAll("gachaSceneClosed", this.show); }
+
+  /** La scène classique cède toutes ses ressources avant d’afficher les résultats. */
+  endEffects() {
+    closeVolume(this.el);
+    this.clearT();
+    this.v.stopFx();
+    this.hy?.destroy();
+    this.hy3?.destroy();
+    this.fx?.destroy();
+    this.hy = this.hy3 = this.fx = null;
+    for (const video of this.el.querySelectorAll("video")) {
+      clearTimeout(video._pk);
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+    this.classicEvents?.abort();
+    for (const key of ["vMeteor", "vRing", "vPortal", "vBurst", "vBeam", "vRings", "vSmoke", "vGlitter", "vRays", "vFlare", "vDust"]) this[key] = null;
+  }
+
+  destroy() {
+    if (!this.el) return;
+    this.begin();
+    this.releaseAnn();
+    this.endEffects();
+    this.v.stopMusic(0.3);
+    document.removeEventListener("keydown", this._key, true);
+    this.el.remove();
+    this.el = this._dc = null;
+    if (Scene.current === this) Scene.current = null;
+    document.body.classList.remove("gm-playing");
+    this.prevFocus?.focus?.({ preventScroll: true });
+    Hooks.callAll("gachaSceneClosed", this.show);
+  }
 }
 
 /* aperçu sans tirage réel (bouton MJ « Tester les animations ») */
 export function demoShow(tier = "SSS", fake) {
   /* objets réels du Catalogue (avec leur illustration si le pack d'icônes est réglé), sinon objets fictifs */
-  const items = catDB()?.items || []; const used = new Set();
-  const real = (r) => { const L = items.filter(e => e.rang === r && !used.has(e.id)); const withPic = L.filter(e => itemPic(e)); const src = withPic.length ? withPic : L; if (!src.length) return null; const e = src[Math.floor(Math.random() * src.length)]; used.add(e.id); return e; };
-  const sample = (r, tr, n, rar) => { const e = real(r); return { id: e?.id || "demo-" + r + n, n: e?.n || n, r, rar: e?.rar || rar, cat: e?.cat || "", tier: tr, icon: e ? catIconPath(e) : absUrl(`modules/last-horizon-catalogue/icons/${tr === "SSS" ? "crown" : tr === "SS" ? "sword" : tr === "S" ? "gem" : tr === "mid" ? "shield" : "box"}.svg`), pic: e ? itemPic(e) : "", desc: "Aperçu de la mise en scène — aucun objet n'est créé.", dup: false, feat: tr === tier && tier !== "low" }; };
+  const buckets = new Map();
+  for (const e of catDB()?.items || []) {
+    if (!buckets.has(e.rang)) buckets.set(e.rang, []);
+    buckets.get(e.rang).push(e);
+  }
+  const sample = (r, tr, n, rar) => {
+    if (tier === "low" && tr === "mid") { r = "D"; tr = "low"; rar = "Rare"; }
+    const pool = buckets.get(r);
+    const e = pool?.length ? pool.splice(Math.floor(Math.random() * pool.length), 1)[0] : null;
+    const pic = e ? itemPic(e) : "";
+    return { id: e?.id || "demo-" + r + n, n: e?.n || n, r, rar: e?.rar || rar, cat: e?.cat || "", tier: tr,
+      icon: e ? pic || catIconPath(e) : absUrl("icons/svg/item-bag.svg"), pic, desc: "Aperçu de la mise en scène — aucun objet n'est créé.",
+      dup: false, feat: tr === tier && tier !== "low" };
+  };
   const res = [sample("F", "low", "Ration du voyageur", "Commun"), sample("E", "low", "Corde tressée", "Ordinaire"), sample("D", "low", "Lanterne de mineur", "Rare"), sample("B", "mid", "Lame d'acier bleu", "Très Rare"), sample("C", "low", "Potion de soin", "Commun+"), sample("A", "mid", "Cape d'ombre", "Épique"), sample("E", "low", "Boussole", "Commun"), sample("D", "low", "Gants de cuir", "Peu Commun"), sample("C", "low", "Bouclier rond", "Rare")];
-  const top = { S: () => sample("S", "S", "Arc des Vents Lointains", "Légendaire"), SS: () => sample("SS", "SS", "Épée du Crépuscule Écarlate", "Mythique"), SSS: () => sample("SSS", "SSS", "Couronne du Souverain des Astres", "Artefact"), mid: () => sample("A", "mid", "Armure du Veilleur", "Épique"), low: () => sample("C", "low", "Dague effilée", "Rare") }[tier]();
+  const top = { S: () => sample("S", "S", "Arc des Vents Lointains", "Légendaire"), SS: () => sample("SS", "SS", "Épée du Crépuscule Écarlate", "Mythique"), SSS: () => sample("SSS", "SSS", "Couronne du Souverain des Astres", "Artefact"), mid: () => sample("A", "mid", "Armure du Veilleur", "Épique"), low: () => sample("C", "low", "Dague effilée", "Rare") }[tier]?.() || sample("S", "S", "Arc des Vents Lointains", "Légendaire");
   res.splice(6, 0, top); res[9].dup = true; res[9].frag = { c: "stellar", n: 3 };
+  res.forEach((x, i) => { if (String(x.id).startsWith("demo-")) x.motif = i === 6 && tier !== "SSS" ? ({ S: 10, SS: 3, mid: 5, low: 3 }[tier] ?? 10) : i; });
   return { pid: "demo", user: game.user.id, actor: { name: game.user.character?.name || game.user.name }, banner: { name: "Aperçu des animations", color: "#6f8cff", color2: "#f5c518" }, results: res, gain: { stellar: 3, astral: 0 }, best: tier, fake: fake !== undefined ? fake : fakeTier(tier, (Number(setting("fakeRate")) || 0) / 100), n: 10 };
 }

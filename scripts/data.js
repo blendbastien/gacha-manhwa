@@ -53,7 +53,11 @@ let PREFIX = "", RESOLVING = null;
 const assetBase = () => String(setting("assetPath") || "").replace(/\/+$/, "");
 export const asset = k => { const base = assetBase(); if (!base || !ASSETS[k]) return ""; const u = PREFIX + `${base}/${ASSETS[k]}`; return k.startsWith("i_") ? `${u}?v=${ASSET_VER}` : u; };
 export function resolveAssets(force = false) {
-  if (force) { PREFIX = ""; RESOLVING = null; } if (RESOLVING) return RESOLVING;
+  if (force) {
+    PREFIX = ""; RESOLVING = null;
+    for (const url of VOK.values()) URL.revokeObjectURL(url);
+    VOK.clear(); VBLOB.clear();
+  } if (RESOLVING) return RESOLVING;
   const base = assetBase(); if (!base || /^(https?:|blob:|data:)/.test(base)) return (RESOLVING = Promise.resolve());
   const rel = `${base}/${ASSETS.i_cardBack}`;
   RESOLVING = fetch(absUrl(rel), { method: "HEAD", cache: "no-store" }).then(r => { if (r.ok && r.redirected && r.url.split("?")[0].endsWith(rel)) PREFIX = r.url.split("?")[0].slice(0, -rel.length); }).catch(() => {});
@@ -72,13 +76,15 @@ export const catApi = () => game.modules.get(CAT)?.active ? game.modules.get(CAT
 /* 1.19 : la base du Catalogue est recopiée en entier à chaque getDB() (15 000 objets) ; on la garde tant que les modifications
  * du monde (réglage « delta ») ne changent pas, avec un index par identifiant et par catégorie → boutique et page d'invocation instantanées */
 let _cdb = null, _cdbKey = null, _cdbIdx = null, _cdbIco = null;
-const deltaKey = () => { try { return String(game.settings.get(CAT, "delta") || ""); } catch (e) { return ""; } };
+/* 1.27 — on demande à la Boutique (3.15 : api.dbKey / api.blockList) ; lecture directe de son réglage seulement si elle est plus ancienne */
+const deltaKey = () => { try { const a = game.modules.get(CAT)?.active ? game.modules.get(CAT).api : null; if (typeof a?.dbKey === "function") return a.dbKey(); return String(game.settings.get(CAT, "delta") || ""); } catch (e) { return ""; } };
 export const catDB = () => { const k = deltaKey(); if (_cdb && k === _cdbKey) return _cdb;
   let db = null; try { db = catApi()?.getDB?.() || null; } catch (e) { db = null; }
   if (db) { _cdb = db; _cdbKey = k; _cdbIdx = null; _cdbIco = null; } return db; };
 export const catDirty = () => { _cdb = null; _cdbIdx = null; _cdbIco = null; };
-Hooks.on("updateSetting", st => { if (String(st?.key || "").startsWith(`${CAT}.`)) catDirty(); });
-Hooks.on("createSetting", st => { if (String(st?.key || "").startsWith(`${CAT}.`)) catDirty(); });
+for (const hook of ["updateSetting", "createSetting", "deleteSetting"]) Hooks.on(hook, st => {
+  if (st?.key === `${CAT}.delta`) catDirty();
+});
 const catIdx = () => { const db = catDB(); if (!db) return null; if (!_cdbIdx) { _cdbIdx = new Map(); for (const e of db.items || []) _cdbIdx.set(e.id, e); } return _cdbIdx; };
 export function rankList() { const db = catDB(); const r = db?.ranks?.map(x => x.id); return r?.length ? r : RANKS; }
 export function rankColor(r) { const db = catDB(); return db?.ranks?.find(x => x.id === r)?.color || RANK_COLORS[r] || "#c8ced8"; }
@@ -111,25 +117,36 @@ export const cosmetics = () => globalThis.MANHWA?.cosmetics?.list?.() || [];
 export const phoneCosmetics = cosmetics;
 export const cosGid = id => { id = String(id || ""); return id.startsWith("cs:") ? id.slice(3) : id.startsWith("ph:") ? `phone:${id.slice(3)}` : null; };
 export function phoneItem(id) { const gid = cosGid(id); if (!gid) return null; const c = globalThis.MANHWA?.cosmetics?.get?.(gid); if (!c) return null;
-  return { id, gid, n: c.name, t: "cosm", cat: c.family, sub: c.kindName, rang: c.rank, rar: c.rarName, desc: `${c.desc} Débloqué dès l'achat.`, lore: "", cosm: c, icon: c.icon, cimg: c.img, ccss: c.css, ccol: c.color, virtual: true }; }
-export function itemById(id) { return TICKETS[id] || phoneItem(id) || catIdx()?.get(id) || null; }
+  return { id, gid, n: c.name, t: "cosm", cat: c.family, sub: c.kindName, rang: c.rank, rar: c.rarName, desc: `${c.desc || ""} Débloqué dès l'achat.`, lore: "", cosm: c, icon: c.icon, cimg: c.img, ccss: c.css, ccol: c.color, virtual: true }; }
+const special = id => Object.hasOwn(TICKETS, id) ? TICKETS[id] : phoneItem(id);
+export function itemById(id) { return special(id) || catIdx()?.get(id) || null; }
+export function itemResolver() {
+  const idx = catIdx();
+  return id => special(id) || idx?.get(id) || null;
+}
 export function catTypes() { const db = catDB(); return (db?.types || []).map(t => ({ id: t.id, name: t.name || t.id, color: t.color })); }
 /** illustration d'un objet du Catalogue (image de l'objet lié ou pack d'icônes illustrées), sinon "" */
 /* icônes haute définition (essai 1.16.2) : versions agrandies (×2, ×3, ×4) des icônes du Catalogue rangées dans
  * catalogue-icones/armure2-hd-x<N>/ avec une liste list.json ; réglage du monde « hdIcons » (0 = icônes d'origine). */
 const HD = { n: 0, set: new Set(), base: "" };
 export async function loadHdIcons() { HD.set = new Set(); HD.n = Number(game.settings.get(MOD, "hdIcons")) || 0; if (!HD.n) return;
-  const base = `catalogue-icones/armure2-hd-x${HD.n}`; try { const r = await fetch(absUrl(`${base}/list.json`), { cache: "no-store" }); if (r.ok) { HD.set = new Set(await r.json()); HD.base = base; } } catch (e) {} }
+  const base = `catalogue-icones/armure2-hd-x${HD.n}`; try { const r = await fetch(absUrl(`${base}/list.json`), { cache: "no-store" }); if (r.ok) { HD.set = new Set(await r.json()); HD.base = base; } } catch (e) { console.debug("gacha-manhwa", e); } }
 const hdOf = p => { if (!HD.n || !HD.set.size || !p) return p; const m = String(p).match(/catalogue-icones\/armure2\/([^/?#]+)\.webp/); return m && HD.set.has(m[1]) ? `${HD.base}/${m[1]}.webp` : p; };
 /* 1.21 — icônes 2D et fonds de carte du Catalogue (mêmes visuels partout dans la suite) */
 let VIS = null; export const vis = () => VIS;
 export async function loadVis() { try { VIS = (await catApi()?.visual?.()) || null; } catch (e) { VIS = null; } }
 export const catBgOf = e => { try { return VIS && e && !e.virtual && !e.cosm ? VIS.catBg(e) : null; } catch (err) { return null; } };
-export function itemPic(e) { if (!e || e.virtual || e.cosm) return ""; try { const v = VIS?.picOrIcon?.(e)?.pic; if (v) return v; } catch (err) {} try { if (e.img) return absUrl(hdOf(e.img)); const p = catApi()?.picOf?.(e.id); return p ? absUrl(hdOf(p)) : ""; } catch (err) { return ""; } }
+let visuals;
+export function ensureVisuals() {
+  return visuals ||= Promise.all([loadVis(), loadHdIcons()]);
+}
+export function itemPic(e) {
+  if (e?.cosm) return absUrl(e.img || e.cimg || e.cosm.img);
+  if (!e || e.virtual) return ""; try { const v = VIS?.picOrIcon?.(e)?.pic; if (v) return absUrl(hdOf(v)); } catch (err) { console.debug("gacha-manhwa", err); } try { if (e.img) return absUrl(hdOf(e.img)); const p = catApi()?.picOf?.(e.id); return p ? absUrl(hdOf(p)) : ""; } catch (err) { return ""; } }
 /** garantie (pitié) d'une bannière : rang minimum garanti (par défaut le premier des trois rangs les plus hauts, soit S) */
 export function pityIdx(b) { const L = rankList(); const i = b?.pity?.rank ? L.indexOf(b.pity.rank) : -1; return i >= 0 ? i : Math.max(0, L.length - 3); }
 export const pityRank = b => rankList()[pityIdx(b)];
-export function catIconPath(e) { if (e?.cosm) return ""; if (e?.virtual) return absUrl(img(e.imgKey)); const v2 = itemPic(e); if (v2) return v2; const db = catDB() || {};
+export function catIconPath(e) { if (e?.cosm) return itemPic(e) || absUrl("icons/svg/aura.svg"); if (e?.virtual) return absUrl(img(e.imgKey)); const v2 = itemPic(e); if (v2) return v2; const db = catDB() || {};
   if (e.icon) return absUrl(`modules/${CAT}/icons/${/^[a-z0-9_]+$/.test(e.icon) ? e.icon : "box"}.svg`);
   const key = `${e.t}|${e.cat}|${e.sub}`; if (!_cdbIco || _cdbIco.db !== db) _cdbIco = { db, m: new Map() }; const hit = _cdbIco.m.get(key); if (hit) return hit;
   const c = (db.cats || []).find(c => c.type === e.t && c.name === e.cat); const ic = c?.subs?.find(s => s.name === e.sub)?.icon || c?.icon || (db.types || []).find(t => t.id === e.t)?.icon;
@@ -152,7 +169,7 @@ export function myCharacters(user = game.user) { return game.actors.filter(a => 
 /* ── bannières ── */
 export function newBanner(over = {}) {
   return foundry.utils.mergeObject({
-    id: uid(), name: "Nouvelle bannière", sub: "", tag: "Synthèse", kind: "standard", group: "standard", on: true,
+    id: over.id || uid(), name: "Nouvelle bannière", sub: "", tag: "Synthèse", kind: "standard", group: "standard", on: true,
     color: "#6f8cff", color2: "#f5c518", img: { bg: "", art: "", thumb: "", logo: "" }, art: { x: 62, y: 50, scale: 100 }, lore: "",
     start: "", end: "", season: "",
     pool: { types: [], cats: [], rangs: [], worlds: [], include: [], exclude: [] },
@@ -164,7 +181,10 @@ export function newBanner(over = {}) {
   }, over, { inplace: false });
 }
 export function banners() { const l = setting("banners"); return Array.isArray(l) ? l.map(b => newBanner(b)) : []; }
-export const bannerById = id => banners().find(b => b.id === id) || null;
+export function bannerById(id) {
+  const b = setting("banners")?.find?.(b => b.id === id);
+  return b ? newBanner(b) : null;
+}
 export function bannerLive(b, now = Date.now()) { if (!b.on) return false; if (b.start && Date.parse(b.start) > now) return false; if (b.end && Date.parse(b.end) < now) return false; if (b.season && nrmEv(b.season) !== nrmEv(worldEvent())) return false; return true; }
 export function timeLeft(b) { if (!b.end) return ""; const ms = Date.parse(b.end) - Date.now(); if (!(ms > 0)) return "terminée"; const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5), m = Math.floor(ms % 36e5 / 6e4); return d ? `${d} j ${h} h` : h ? `${h} h ${m} min` : `${m} min`; }
 
@@ -180,26 +200,43 @@ export function worldEvent() { try { const c = game.modules.get(CAT)?.api?.curre
 /** saison du monde (Manhwa Sheet) : { key, name, event… } ou null */
 export function worldSeason() { try { return globalThis.MANHWA?.season?.() || null; } catch (e) { return null; } }
 /* 1.21 — blocs de la Boutique (Catalogue) qui remplissent une bannière : la bannière suit le bloc s'il change */
-export function shopBlocks() { try { return (game.settings.get(CAT, "shop")?.blocks || []).map(b => ({ id: b.id, name: b.name || "Bloc", ids: (b.items || []).filter(x => !x.tag && x.id).map(x => x.id) })).filter(b => b.ids.length); } catch (e) { return []; } }
+export function shopBlocks() { try { const a = game.modules.get(CAT)?.active ? game.modules.get(CAT).api : null; if (typeof a?.blockList === "function") return a.blockList(); return (game.settings.get(CAT, "shop")?.blocks || []).map(b => ({ id: b.id, name: b.name || "Bloc", ids: (b.items || []).filter(x => !x.tag && x.id).map(x => x.id) })).filter(b => b.ids.length); } catch (e) { return []; } }
 export const blockIds = bl => { const want = new Set(bl || []); if (!want.size) return []; return shopBlocks().filter(b => want.has(b.id)).flatMap(b => b.ids); };
 export function poolOf(b) {
   const db = catDB(); const items = db?.items || []; const P = b.pool || {};
   const types = new Set(P.types || []), rangs = new Set(P.rangs || []);
   /* catégories : clés « type|catégorie » ou « type|catégorie|sous-catégorie » (anciennes versions : noms séparés par des virgules) */
-  const cats = asList(P.cats); const keyed = cats.filter(c => c.includes("|")), named = cats.filter(c => !c.includes("|")).map(c => c.toLowerCase());
-  const worlds = asList(P.worlds).map(w => w.toLowerCase());
-  const excl = new Set(P.exclude || []);
-  const catOk = e => { if (!cats.length) return true; if (named.some(c => String(e.cat || "").toLowerCase() === c || String(e.sub || "").toLowerCase() === c)) return true; return keyed.some(k => { const [t, c, sb] = k.split("|"); return e.t === t && e.cat === c && (!sb || e.sub === sb); }); };
+  const cats = asList(P.cats), keys = new Set(cats.filter(c => c.includes("|")));
+  const names = new Set(cats.filter(c => !c.includes("|")).map(c => c.toLowerCase()));
+  const worlds = new Set(asList(P.worlds).map(w => w.toLowerCase()));
+  const excl = new Set(P.exclude || []), ids = new Set();
+  const catOk = e => !cats.length || keys.has(`${e.t}|${e.cat}`) || keys.has(`${e.t}|${e.cat}|${e.sub}`)
+    || names.has(String(e.cat || "").toLowerCase()) || names.has(String(e.sub || "").toLowerCase());
   const curEv = nrmEv(worldEvent());
-  const filtered = types.size || rangs.size || cats.length || worlds.length; const fromBlocks = blockIds(P.blocks);
-  const auto = (filtered || (!(P.include || []).length && !fromBlocks.length)) ? items.filter(e => {
-    if (excl.has(e.id)) return false; if (types.size && !types.has(e.t)) return false; if (rangs.size && !rangs.has(e.rang)) return false;
-    if (!catOk(e)) return false; if (worlds.length && !worlds.includes(String(e.origin || "").toLowerCase())) return false;
-    if (e.season && (b.season ? e.season !== b.season : nrmEv(e.season) !== curEv)) return false;   /* objets d'événement : seulement pendant leur événement (saison de Manhwa Sheet / Catalogue) */
-    return true; }) : [];
-  const ids = new Set(auto.map(e => e.id)); const all = auto.slice();
-  for (const id of [...(P.include || []), ...fromBlocks, ...(b.featured || []), ...(b.showcase || [])]) if (!ids.has(id) && !excl.has(id)) { const e = items.find(x => x.id === id); if (e) { all.push(e); ids.add(id); } }
-  const by = {}; for (const r of rankList()) by[r] = []; for (const e of all) (by[e.rang] ||= []).push(e);
+  const by = Object.create(null);
+  for (const r of rankList()) by[r] = [];
+  const add = e => {
+    if (!e || ids.has(e.id) || excl.has(e.id)) return;
+    ids.add(e.id);
+    (by[e.rang] ||= []).push(e);
+  };
+  // Un bloc vide ou retiré ne doit jamais rouvrir l'ensemble du Catalogue.
+  if (types.size || rangs.size || cats.length || worlds.size || (!P.include?.length && !P.blocks?.length)) {
+    for (const e of items) {
+      if ((types.size && !types.has(e.t)) || (rangs.size && !rangs.has(e.rang))) continue;
+      if (!catOk(e) || (worlds.size && !worlds.has(String(e.origin || "").toLowerCase()))) continue;
+      if (e.season && (b.season ? e.season !== b.season : nrmEv(e.season) !== curEv)) continue;
+      add(e);
+    }
+  }
+  let index;
+  for (const group of [P.include, blockIds(P.blocks), b.featured, b.showcase]) {
+    for (const id of group || []) {
+      if (ids.has(id) || excl.has(id)) continue;
+      index ||= catIdx();
+      add(index?.get(id));
+    }
+  }
   return by;
 }
 
@@ -219,20 +256,32 @@ export function resetIn(reset) { const t = new Date(); let end; if (reset === "m
 export function shopCfg() { const s = setting("shop"); return s?.sections?.length ? s : newShop(); }
 
 /* ── images du pack : variables CSS + classe body.gm-img quand le pack est présent ── */
-export function applyAssetVars() {
-  resolveAssets().then(() => applyAssetVars0());
-  applyAssetVars0();
-}
-function applyAssetVars0() {
-  const st = document.documentElement.style; for (const k of Object.keys(IMAGES)) { const u = img(k); if (u) st.setProperty(`--gm-${k}`, `url("${absUrl(u)}")`); else st.removeProperty(`--gm-${k}`); }
-  const probe = new Image(); probe.onload = () => document.body.classList.add("gm-img"); probe.onerror = () => document.body.classList.remove("gm-img"); const u = img("cardBack"); if (u) probe.src = absUrl(u); else document.body.classList.remove("gm-img");
+let probeId = 0;
+export async function applyAssetVars() {
+  const id = ++probeId;
+  await resolveAssets();
+  if (id !== probeId) return;
+  const url = img("cardBack");
+  const present = url && await new Promise(done => {
+    const probe = new Image();
+    probe.onload = () => done(true);
+    probe.onerror = () => done(false);
+    probe.src = absUrl(url);
+  });
+  if (id !== probeId) return;
+  const style = document.documentElement.style;
+  for (const key of Object.keys(IMAGES)) {
+    if (present) style.setProperty(`--gm-${key}`, `url("${absUrl(img(key))}")`);
+    else style.removeProperty(`--gm-${key}`);
+  }
+  document.body.classList.toggle("gm-img", Boolean(present));
 }
 /** icône : image du pack si présent, sinon Font Awesome */
-export function gi(fa, key, cls = "") { const u = img(key); return `<i class="fa-solid ${fa} gfa ${cls}"></i>${u ? `<img class="gimg ${cls}" src="${esc(absUrl(u))}" alt="">` : ""}`; }
+export function gi(fa, key, cls = "") { const u = document.body.classList.contains("gm-img") && img(key); return `<i class="fa-solid ${fa} gfa ${cls}"></i>${u ? `<img class="gimg ${cls}" src="${esc(absUrl(u))}" alt="">` : ""}`; }
 /** lien entre deux personnages : group (même groupe Manhwa), friend (dans le carnet d'amis), other */
 export function relationOf(hostActor, otherActor) {
   if (!hostActor || !otherActor) return "other";
-  try { const parties = game.settings.get("manhwa-sheet", "parties")?.list || []; if (parties.some(p => (p.members || []).some(m => m.uuid === hostActor.uuid) && (p.members || []).some(m => m.uuid === otherActor.uuid))) return "group"; } catch (e) {}
+  try { const parties = globalThis.MANHWA?.parties?.() ?? (game.settings.get("manhwa-sheet", "parties")?.list || []); if (parties.some(p => (p.members || []).some(m => m.uuid === hostActor.uuid) && (p.members || []).some(m => m.uuid === otherActor.uuid))) return "group"; } catch (e) { console.debug("gacha-manhwa", e); }
   const walk = (l, f) => { for (const n of l || []) { if (f(n)) return true; if (walk(n.children, f)) return true; } return false; };
   const nm = s => String(s || "").trim().toLowerCase();
   const isF = (a, b) => walk(a?.system?.carnet?.friends, n => n.uuid === b.uuid || (!n.uuid && nm(n.name) === nm(b.name)));
