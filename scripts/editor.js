@@ -4,7 +4,7 @@ import { previewTravel, bgOf, thumbOf, bannerMainHTML } from "./warp.js";
 import { universe, lookFor, planetById, galaxyOf, GALAXY_PRESETS, PLANET_PRESETS, skinChoices, DEFAULT_UNIVERSE, tramColors, TRAM_COLOR_DEFAULTS } from "./universe.js";
 import { effectiveRates } from "./engine.js";
 import { bindSounds } from "./audio.js";
-import { routeFor } from "./journey.js";
+import { routeFor, RARITIES } from "./journey.js";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const FP = () => foundry.applications.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
 
@@ -106,6 +106,7 @@ export class EditorApp extends ApplicationV2 {
     this.tab = "look";
     this.dirty = false;
     this.tier = "SSS";
+    this.rarity = "";
     this.folds = new Set();
     this.openTypes = new Set();
     this.previewSeq = 0;
@@ -338,11 +339,15 @@ export class EditorApp extends ApplicationV2 {
       <aside class="ge-preview">
         ${tagged("Aperçu du voyage")}
         <div class="ge-panorama">${this.panorama(b)}</div>
-        <div class="ge-launch">
-          ${label("Rareté de l’essai", `<select data-k="tier">${options([["low","Rare"], ["mid","Épique"], ["S","Légendaire"], ["SS","Mythique"], ["SSS","Artefact"]], this.tier)}</select>`)}
-          ${previewButton()}
+        <div class="ge-pair">
+          ${label("Rang de l’essai", `<select data-k="tier">${options(["C","B","A","S","SS","SSS"].map(r => [r,r]), this.tier)}</select>`)}
+          ${label("Rareté", `<select data-k="rarity">${options([["","Selon le rang"], ...RARITIES.map(({name}) => [name,name])], this.rarity)}</select>`)}
         </div>
-        <small>La couleur des portes suit la plus haute rareté obtenue. L’essai utilise le brouillon, sans consommer de ticket ni modifier les compteurs.</small>
+        <div class="ge-launch">
+          ${previewButton()}
+          ${btn("reveal", "wand-magic-sparkles", "Révélation seule")}
+        </div>
+        <small>Les portes prennent la couleur du lot le plus rare. L’essai montre un objet fictif sans consommer de ticket ni modifier les compteurs.</small>
       </aside>
     </div>`;
   }
@@ -738,6 +743,7 @@ export class EditorApp extends ApplicationV2 {
       if (live !== continuous) return;
       if (d.k === "switch") return this.select(value);
       if (d.k === "tier") { this.tier = value; return; }
+      if (d.k === "rarity") { this.rarity = value; return; }
       if (d.k === "planetPicker") { this.pvSel = value; this.galSel = null; return this.render(); }
       if (d.k === "galaxyPicker") { this.galSel = value; return this.render(); }
       if (d.k === "catQ") {
@@ -920,7 +926,7 @@ export class EditorApp extends ApplicationV2 {
     }
     if (a === "sel") return this.select(id);
     if (a === "prize") { this.tab = "pool"; return this.render(); }
-    if (a === "travel") return previewTravel(clone(b), this.tier);
+    if (a === "travel" || a === "reveal") return previewTravel(clone(b), { rank:this.tier, rarity:this.rarity, direct:a === "reveal" });
     if (a === "backdrop") {
       if (modeOf(b) === v) return;
       set(b, "trip.backdrop", v);

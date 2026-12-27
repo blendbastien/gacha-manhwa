@@ -7,7 +7,8 @@ import { lookFor } from "./universe.js";
 import { closeVolume, now, loadAll, Voice, toggleMute, outLatency, volPop } from "./audio.js";
 import { Lobby, medal, astrolabe } from "./lobby.js";
 import { Voyage } from "./voyage.js";
-import { DURATION, routeFor, rarest } from "./journey.js";
+import { DURATION, routeFor, rarest, revealProfiles, revealSounds } from "./journey.js";
+import { animateDiscovery, presentation } from "./discovery.js";
 
 
 const FILTER = {
@@ -214,21 +215,23 @@ export class Scene {
     document.addEventListener("keydown", this._key, true);
     if (this.mode === "classic") return this.classic();
     if (this.mode === "express") {
-      this.rarity = rarest(this.res, this.demo && this.show.sampleCatalogue === false ? null : catDB());
+      const db = this.demo && this.show.sampleCatalogue === false ? null : catDB();
+      this.rarity = rarest(this.res, db);
+      this.profiles = revealProfiles(this.res, db);
       this.route = routeFor(this.bnr, this.rarity.origin);
-      const sky = this.sky = new Image();
-      sky.onerror = () => {
-        sky.onerror = null;
-        if (this.sky === sky) sky.src = absUrl(`modules/${MOD}/assets/meridien.webp`);
-      };
-      sky.src = this.route.src;
-      this.pass = new Image();
-      this.pass.src = absUrl(`modules/${MOD}/assets/ticket-${this.bnr.kind === "limited" ? "premium" : "standard"}.webp`);
+      if (!(this.demo && this.show.direct)) {
+        this.prepareJourney();
+      }
       this.primeArt(0);
-      if (!setting("muted") && Number(setting("sfxVol")) !== 0) loadAll(["express", "mythic", "rare", "reveal", "complete"]);
+      if (!setting("muted") && Number(setting("sfxVol")) !== 0) {
+        const sounds = new Set(["complete"]);
+        if (this.pass) sounds.add("express");
+        for (const p of this.profiles) for (const {key} of revealSounds(p,this.reduced)) sounds.add(key);
+        loadAll([...sounds]);
+      }
     }
 
-    // La salle reste visible jusqu'à l'heure commune. Aucun média ne retarde le départ.
+    // La salle reste visible jusqu’à l’heure commune. Aucun média ne retarde le départ.
     el.id = "gm-reveal";
     const delay = Math.min(5000, Math.max(0, this.startAt - game.time.serverTime)) || 0;
     const run = () => {
@@ -287,8 +290,20 @@ export class Scene {
     </div></header>`;
   }
 
+  prepareJourney() {
+    const sky = this.sky = new Image();
+    sky.onerror = () => {
+      sky.onerror = null;
+      if (this.sky === sky) sky.src = absUrl(`modules/${MOD}/assets/meridien.webp`);
+    };
+    sky.src = this.route.src;
+    this.pass = new Image();
+    this.pass.src = absUrl(`modules/${MOD}/assets/ticket-${this.bnr.kind === "limited" ? "premium" : "standard"}.webp`);
+  }
+
   startExpress() {
     this.phase = "voyage";
+    if (this.demo && this.show.direct) return this.advanceExpress();
     this.el.className = "gr-voyage";
     const trip = this.bnr.trip || {};
     const galaxy = this.bnr.planet && trip.galaxy !== false && this.route.galaxy?.name;
@@ -325,39 +340,43 @@ export class Scene {
     this.upcoming.src = pic;
   }
 
-  advanceExpress() {
+  advanceExpress(nextButton = false) {
     if (!this.el || !["voyage", "discovery"].includes(this.phase)) return;
     if (this.phase === "discovery" && performance.now() < this.unlock) return;
+    // Un clic pendant la silhouette termine la révélation. Le bouton
+    // Suivant et Tout passer restent des commandes directes.
+    if (!nextButton && this.phase === "discovery" && performance.now() < this.exposeAt) {
+      this.exposeAt = 0;
+      this.discovery?.finish();
+      this.v.stopFx();
+      this.cue(revealSounds(this.profiles[this.i], true)[0].key);
+      return;
+    }
     if (++this.i >= this.res.length) return this.results();
     this.endEffects();
     this.phase = "discovery";
     this.unlock = performance.now() + 200;
     const x = this.res[this.i], n = this.res.length;
-    const tier = tierRank(x.tier);
+    const profile = this.profiles[this.i];
     const stars = STARS[x.tier] || 3;
-    const status = x.frag ? `Doublon · +${esc(x.frag.n)} ${esc(fragName(x.frag.c))}` : x.dup ? "Doublon" : "Nouvelle acquisition";
+    const status = x.frag ? `Doublon · +${x.frag.n} ${fragName(x.frag.c)}` : x.dup ? "Doublon" : "Nouvelle acquisition";
     this.el.className = "gr-discovery";
-    this.el.style.setProperty("--gr-hue", this.rankHue(x.r));
+    this.el.style.setProperty("--gr-hue", profile.color);
     this.el.innerHTML = `${this.header(true)}
-      <div class="gr-present${tier > 1 ? " gr-glorious" : ""}">
-        <div class="gr-heavens" aria-hidden="true">
-          <div class="gr-corona"></div>${astrolabe}
-          <div class="gr-jets">${Array.from({ length: 19 }, (_, j) => `<i style="--spin:${j * 137}deg;--reach:${35 + j * 7 % 27}%;--span:${1 + j % 4}px"></i>`).join("")}</div>
-          ${objectArt(x)}
-        </div>
-        <div class="gr-ident" role="status">
-          <div class="gr-series"><b>${esc(x.r)}</b><span>${[x.cat, x.rar].filter(Boolean).map(esc).join(" · ") || "Rang " + esc(x.r)}</span></div>
-          <h2>${esc(x.n)}</h2>
-          <div class="gr-stars" aria-label="${stars} étoiles">${Array.from({ length: stars }, (_, j) => `<span aria-hidden="true" style="--lag:${j * 60}ms">✦</span>`).join("")}</div>
-          <span class="gr-stamp">${x.feat ? "✦ " : ""}${status}</span>
-        </div>
-      </div>
+      ${presentation({x, art:objectArt(x), stars, status, profile})}
       <div class="gr-next">
         ${n > 1 ? `<div class="gr-steps"><span>${this.i + 1} / ${n}</span>${this.res.map((p, i) => `<i class="${i === this.i ? "current" : ""}" ${i <= this.i ? `style="color:${esc(this.rankHue(p.r))}"` : ""}></i>`).join("")}</div>` : ""}
         <div class="gr-buttons"><button data-a="next" class="gr-main">${this.i + 1 < n ? "Suivant" : "Voir les récompenses"}</button></div>
       </div>`;
     this.el.focus({ preventScroll: true });
-    this.cue(tier > 1 ? "mythic" : tier === 1 ? "rare" : "reveal");
+    this.discovery = animateDiscovery(this.el, profile, this.reduced);
+    this.exposeAt = performance.now() + (this.reduced ? 0 : profile.delay);
+    if (!setting("muted") && Number(setting("sfxVol")) !== 0) {
+      const start = now();
+      for (const { key, delay, at, vol } of revealSounds(profile, this.reduced)) {
+        this.v.play(key, { when:start + delay, at, vol });
+      }
+    }
     this.primeArt(this.i + 1);
   }
 
@@ -599,7 +618,7 @@ export class Scene {
   }
   act(a, button) {
     if (this._dc && !["dcNo", "dcOk"].includes(a)) return;
-    if (a === "next") return this.advanceExpress();
+    if (a === "next") return this.advanceExpress(true);
     if (a === "pick" || a.startsWith("dc")) this.v.play("click", { vol: .64 });
     if (a === "vol") return volPop(button);
     if (a === "skip") return this.skip();
@@ -799,6 +818,8 @@ export class Scene {
     closeVolume(this.el);
     this.clearT();
     this.v.stopFx();
+    this.discovery?.();
+    this.discovery = null;
     this.express?.destroy();
     this.express = this.pass = this.sky = this.upcoming = null;
     this.hy?.destroy();
@@ -832,6 +853,32 @@ export class Scene {
 }
 
 /* aperçu sans tirage réel (bouton MJ « Tester les animations ») */
+// Exemples locaux. Ces objets ne rejoignent jamais le moteur de tirage.
+const SAMPLES = {
+  C:   ["Pavois des gardiens", 9, "Rare", "low"],
+  B:   ["Armure des âges", 10, "Très Rare", "mid"],
+  A:   ["Plume céleste", 5, "Épique", "mid"],
+  S:   ["Marteau du zénith", 33, "Légendaire", "S"],
+  SS:  ["Cœur de givre", 32, "Mythique", "SS"],
+  SSS: ["L’Atlas des Éons", 4, "Artefact", "SSS"]
+};
+export function travelDemo({ rank, rarity, direct = false } = {}) {
+  const sample = r => {
+    const [n, index, rar, tier] = SAMPLES[r];
+    const pic = absUrl(`modules/${MOD}/assets/lots/legend-${index}.webp`);
+    return { id:"demo-" + r, n, r, tier, rar:rarity || rar, icon:pic, pic, dup:false, feat:false };
+  };
+  const show = demoShow("SSS", null, { sampleCatalogue:false });
+  if (Object.hasOwn(SAMPLES, rank)) {
+    const x = sample(rank);
+    return { ...show, direct, results:[x], n:1, best:x.tier, gain:{ stellar:0, astral:0 } };
+  }
+  const ordinary = show.results.filter(x => x.tier === "low" && !x.dup).slice(0,4);
+  const duplicate = show.results.find(x => x.dup);
+  show.results = [...ordinary,duplicate,...["B","A","S","SS","SSS"].map(sample)];
+  return show;
+}
+
 export function demoShow(tier = "SSS", fake, { sampleCatalogue = true } = {}) {
   /* objets réels du Catalogue (avec leur illustration si le pack d'icônes est réglé), sinon objets fictifs */
   const buckets = new Map();

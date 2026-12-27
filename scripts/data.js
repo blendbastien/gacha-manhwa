@@ -49,7 +49,7 @@ export const setting = k => game.settings.get(MOD, k);
 export const uid = () => foundry.utils.randomID(12);
 // Les médias du Méridien ne dépendent ni du dossier classique ni de sa redirection Forge.
 export const SFX = Object.freeze({
-  express: "express", reveal: "reveal", rare: "rare", mythic: "mythic", complete: "complete",
+  express: "express", resonance: "resonance", reveal: "reveal", rare: "rare", mythic: "mythic", complete: "complete",
   click: "click", switch: "switch", shimmer: "shimmer", coin: "coin", stamp: "stamp",
   pay: "coin", lobbyJoin: "coin", lobbyLeave: "switch", countTick: "click", countGo: "shimmer",
   dupBasic: "coin", dupRare: "complete", flip: "switch", cardWhoosh: "shimmer"

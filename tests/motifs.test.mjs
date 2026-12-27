@@ -156,7 +156,7 @@ test("Ajouts du MJ, graphies alternatives et entrées incomplètes", () => {
 // Audit hors ligne facultatif, sans embarquer les données d'un autre module.
 // TLH_CATALOGUE=/chemin/vers/data/catalogue.json node --test tests/motifs.test.mjs
 if (process.env.TLH_CATALOGUE) {
-  test("Catalogue 5.1.0 — vérifier chaque référence et les 286 emplacements", async () => {
+  test("Catalogue — vérifier chaque référence et les 286 emplacements", async () => {
     const { items } = JSON.parse(await readFile(process.env.TLH_CATALOGUE, "utf8"));
     assert.equal(items.length, 15071);
     assert.deepEqual(items.filter(x => x.rang === "SSS").map(x => x.id), legends);

@@ -5,7 +5,7 @@ import {
   itemPic, pityRank, catDB, catApi, ensureVisuals, worldEvent
 } from "./data.js";
 import { gmDo, effectiveRates, ticketPulls, ticketCount, canPayTickets, onBroadcast } from "./engine.js";
-import { Scene, demoShow } from "./scene.js";
+import { Scene, demoShow, travelDemo } from "./scene.js";
 import { Lobby } from "./lobby.js";
 import { Voice, load, bindSounds, prepareExpress, playOnce, volPop, closeVolume } from "./audio.js";
 export { playOnce };
@@ -592,10 +592,10 @@ export async function gmTools(b) {
   }
 }
 // L’essai utilise le brouillon de la bannière et des objets fictifs. Aucun appel au MJ.
-export function previewTravel(banner, tier = "SSS") {
+export function previewTravel(banner, options) {
   if (pending || Scene.current || Lobby.current) return;
-  prepareExpress();
-  const show = demoShow(tier, null, { sampleCatalogue: false });
+  const show = travelDemo(options);
+  if (!show.direct) prepareExpress();
   if (banner) show.banner = foundry.utils.deepClone(banner);
   BGM.duck(true);
   return Scene.play(show, { mode: "express" });

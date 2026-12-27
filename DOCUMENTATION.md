@@ -1,4 +1,4 @@
-# Appel des Étoiles · Guide 2.2.0
+# Appel des Étoiles · Guide 2.3.0
 
 ## Joueurs
 
@@ -26,9 +26,21 @@ Le bouton aux curseurs dans la barre du haut indique le mode actif. Chaque joueu
 
 Après le compostage, la caméra suit l’arrivée de la locomotive, plonge vers sa proue, longe les essieux puis s’arrête sur le quai. Après le freinage, la porte de la troisième voiture s’ouvre. La lumière prend la couleur de la plus haute rareté du Catalogue parmi tous les lots, doublons compris. Le meilleur rang sert de secours si aucune rareté n’est reconnue. Une fausse alerte réglée par le MJ peut modifier brièvement la lueur avant l’ouverture.
 
-Pendant le voyage, cliquez au centre ou utilisez **Entrée**, **Espace** ou **→** pour avancer d’une étape. **Tout passer** ou **Échap** ouvre le bilan. Appuyez sur **Échap** au bilan pour fermer. La synthèse a déjà été validée par le MJ au départ du train.
+Après l’ouverture, chaque lot reprend sa propre couleur. L’intensité du halo et des éclats varie sur cinq paliers selon la rareté. Le rang ajoute une animation particulière. Les cinq derniers lots de l’aperçu gratuit les montrent dans cet ordre.
 
-Le haut-parleur ouvre les réglages séparés de musique et d’effets. L’écran des bannières possède une ambiance instrumentale originale qui s’efface pendant la scène. Les dix bruitages du module couvrent entre autres le changement de bannière, l’achat, le compostage, le voyage et les révélations.
+| Rang | Effet | Quand le voir |
+| --- | --- | --- |
+| B | Une comète traverse la silhouette. | Un seul B dans la synthèse, y compris si un rang plus élevé est présent. |
+| A | Trois orbites se referment autour du lot. | Chaque A |
+| S | Une éclipse se déchire dans une éruption solaire. | Chaque S |
+| SS | Deux étoiles spiralent et entrent en collision. | Chaque SS |
+| SSS | Un sceau se brise et déploie ses ailes. | Chaque SSS |
+
+Les doublons comptent dans le tirage. Deux B ou plus reçoivent chacun l’effet de leur rareté. Les gains sont présentés dans l’ordre du tirage et classés par rang dans le bilan. Si les mouvements réduits sont activés, les lots apparaissent directement avec leur décor final.
+
+Cliquez au centre ou utilisez **Entrée**, **Espace** ou **→** pour avancer. Si l’objet est encore une silhouette, la première pression le dévoile. **Suivant** passe directement au prochain lot. **Tout passer** ou **Échap** ouvre le bilan. Appuyez sur **Échap** au bilan pour fermer. La synthèse a déjà été validée par le MJ au départ du train.
+
+Le haut-parleur ouvre les réglages séparés de musique et d’effets. L’écran des bannières possède une ambiance instrumentale originale qui s’efface pendant la scène. Les onze bruitages du module couvrent entre autres le changement de bannière, l’achat, le compostage, le voyage et les révélations.
 
 Les deux préférences de spectateurs suivent le compte Foundry. En mode solo, la synthèse n’invite personne. La publication dans le chat, les annonces rares et l’historique partagé dépendent toujours des règles du monde. Les réglages de volume et de rendu sont propres à chaque poste.
 
@@ -41,7 +53,7 @@ Le MJ ouvre **Édition** dans le synthétiseur. Choisissez une bannière à gauc
 | Onglet | Utilisation |
 | --- | --- |
 | Bannière | Modifiez le nom, les textes et les illustrations. Faites glisser l’illustration dans l’aperçu et utilisez la molette pour la redimensionner. |
-| Voyage | Choisissez le départ, la planète, l’arrivée, le décor et l’habillage. Choisissez la rareté de l’essai puis lancez **Essai gratuit** pour voir le brouillon en mouvement. |
+| Voyage | Choisissez le départ, la planète, l’arrivée, le décor et l’habillage. Sélectionnez le rang et la rareté de l’objet fictif. **Essai gratuit** montre le trajet et le lot. **Révélation seule** démarre directement à l’objet. |
 | Lots | Sélectionnez les types, rangs, catégories, mondes et blocs. Gérez les ajouts, exclusions, objets à l’affiche et la vitrine. |
 | Taux | Réglez les poids par rang ou choisissez un préréglage incluant les garanties. |
 | Coûts | Fixez les prix ×1 et ×10, les tickets acceptés et le nombre de tirages par ticket. |
@@ -59,7 +71,7 @@ Dans **Boutique stellaire → Gérer**, créez une section et ajoutez des articl
 
 ## Illustrations
 
-Les deux tickets Orbis, les quatre panoramas du voyage et les illustrations des lots sont livrés en WebP. Les 36 lots SSS du Catalogue 5.1.0 sont associés à leur identifiant. Les autres lots utilisent 250 illustrations partagées. Le module tient compte du type, de la catégorie, du sous-type et du nom, y compris pour de nouveaux objets. Quand aucun dessin ne correspond exactement, le module montre le sujet le plus proche de la famille.
+Les deux tickets Orbis, les quatre panoramas du voyage et les illustrations des lots sont livrés en WebP. Les 36 lots SSS du Catalogue 5.2.0 sont associés à leur identifiant. Les autres lots utilisent 250 illustrations partagées. Le module tient compte du type, de la catégorie, du sous-type et du nom, y compris pour de nouveaux objets. Quand aucun dessin ne correspond exactement, le module montre le sujet le plus proche de la famille.
 
 Les images personnalisées et les aperçus des cosmétiques restent prioritaires. Le MJ peut activer **Utiliser les icônes du Catalogue** pour retrouver l’ancienne présentation et son option haute définition. Le module ne remplace pas les images des objets déjà présents dans les inventaires.
 
@@ -73,7 +85,7 @@ Les images personnalisées et les aperçus des cosmétiques restent prioritaires
 
 ## Données et diagnostic
 
-La version 2.2.0 conserve les réglages du monde, les préférences utilisateur, les compteurs, le portefeuille, les offres et les identifiants de bannières existants. Le mode de révélation reste enregistré par poste. Les anciennes préférences 3D restent disponibles dans le voyage classique.
+La version 2.3.0 conserve les réglages du monde, les préférences utilisateur, les compteurs, le portefeuille, les offres et les identifiants de bannières existants. Le mode de révélation reste enregistré par poste. Les anciennes préférences 3D restent disponibles dans le voyage classique.
 
 Les opérations passent par le MJ et le verrou de personnage de la suite Manhwa. Les paiements et les compteurs sont regroupés. Si une opération sur les documents échoue, le module tente de restaurer les modifications précédentes. En cas de coupure, vérifiez l’historique et la fiche avant de relancer. Si une restauration est incomplète, une alerte est envoyée au MJ. Les reçus de déconstruction sont temporaires et limités aux 256 derniers tirages avec objets de la session du MJ. Un changement ou rechargement du MJ peut interrompre cette option. Les objets déjà remis restent sur la fiche.
 

@@ -50,7 +50,7 @@
   color: #221e1a; border-color: #ffe4ad; font-weight: 700;
 }
 .gm-editor .ge button.ge-btn:is([data-a="save"],[data-a="travel"]):enabled:hover {
-  background: #fff1d2; box-shadow: 0 0 0 2px #f4d18e44;
+  color: #221e1a; background: #fff1d2; box-shadow: 0 0 0 2px #f4d18e44;
 }
 .gm-editor .ge button.ge-btn[data-a="save"]:disabled { opacity: .68; }
 .gm-editor .ge :is(.ge-actions,.ge-tools,.ge-launch,.ge-file,.ge-heading) { display: flex; align-items: center; gap: 8px; min-width: 0; }

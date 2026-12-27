@@ -5,7 +5,86 @@ import { access, readFile } from "node:fs/promises";
 globalThis.Hooks = { on() {} };
 globalThis.foundry = { utils: { getRoute: p => "/forge/" + p, deepClone: structuredClone } };
 globalThis.game = { settings: { get() {} }, modules: new Map() };
-const { routeFor, rarest, doorState, kinematics, DURATION } = await import("../scripts/journey.js");
+const { routeFor, rarest, revealProfiles, revealSounds, doorState, kinematics, DURATION } = await import("../scripts/journey.js");
+
+test("un seul B déclenche sa comète en tirage simple et parmi les rangs supérieurs", () => {
+  const b = { id: "ancien", r: "B", rar: "Très rare", dup: true, frag: { c: "stellar", n: 3 } };
+  const [solo] = revealProfiles([b], null);
+  assert.deepEqual(solo, { special: "B", color: "#8b5cf6", level: 1, delay: 330, duration: 1020 });
+  const results = ["SSS", "E", "A", "S", "F", "D", "SS", "C", "F"].map(r => ({ r, rar: "Commun" }));
+  results.splice(5, 0, b);
+  const profiles = revealProfiles(results, null);
+  assert.deepEqual(profiles[5], solo);
+  assert.deepEqual(profiles.map(p => p.special), ["SSS", "", "A", "S", "", "B", "", "SS", "", ""]);
+});
+
+test("deux B perdent la comète mais gardent leur rareté, même si le second est converti en fragments", () => {
+  const b = { id: "lame", r: "B", rar: "Très rare" };
+  const repeated = revealProfiles([b, { ...b, dup: true, frag: { c: "stellar", n: 3 } }], null);
+  for (const p of repeated) {
+    assert.deepEqual(p, { special: "", color: "#8b5cf6", level: 1, delay: 165, duration: 710 });
+    assert.deepEqual(revealSounds(p).map(c => c.key), ["rare"]);
+  }
+  const pair = revealProfiles([b, { id: "livre", r: "B", rar: "Artefact" }], null);
+  assert.deepEqual(pair.map(p => [p.special, p.color]), [["", "#8b5cf6"], ["", "#f1f5f9"]]);
+  assert.equal(revealSounds(pair[1])[0].key, "mythic");
+});
+
+test("chaque A, S, SS et SSS a sa propre durée, y compris les exemplaires répétés", () => {
+  const ranks = ["A", "S", "SS", "SSS"];
+  const results = ranks.flatMap(r => [{ r, rar: "Commun" }, { r, rar: "Commun", dup: true }]);
+  const profiles = revealProfiles(results, null);
+  const times = [[510,1310], [810,1710], [1200,2180], [1680,2840]];
+  ranks.forEach((special, i) => {
+    const [delay, duration] = times[i];
+    assert.deepEqual(profiles[2*i], { special, level: 0, color: "#9ca3af", delay, duration });
+    assert.deepEqual(profiles[2*i+1], profiles[2*i]);
+  });
+});
+
+test("les cinq intensités suivent la liste et les couleurs du Catalogue, indépendamment du rang", () => {
+  const rars = ["Brume", "Perle", "Écho", "Éclat", "Étoile"].map((name, i) => ({ name, color: "#184AC" + i }));
+  const results = ["Brume", "Perle", " ECHO ", "Éclat", "Étoile"].map(rar => ({ r: "F", rar }));
+  const profiles = revealProfiles(results, { rars });
+  assert.deepEqual(profiles.map(p => p.level), [0,1,2,3,4]);
+  assert.deepEqual(profiles.map(p => p.color), rars.map(r => r.color));
+  assert.deepEqual(profiles.map(p => [p.delay, p.duration]), [[120,600],[165,710],[230,870],[280,960],[340,1120]]);
+  assert.deepEqual(profiles.map(p => revealSounds(p)[0].key), ["reveal","rare","rare","mythic","mythic"]);
+});
+
+test("les raretés absentes ou inconnues utilisent la couleur de rang sans inventer de palier", () => {
+  const db = { ranks: [{ id: "S", color: "#5ba112" }], rars: [{ name: "Unique", color: "red" }] };
+  const profiles = revealProfiles([{ r: "S" }, { r: "S", rar: "Inconnue" }, { r: "S", rar: "Unique" }], db);
+  for (const p of profiles) {
+    assert.deepEqual(p, { special: "S", color: "#5ba112", level: 0, delay: 810, duration: 1710 });
+  }
+  const [custom] = revealProfiles([{ r: "X" }], null);
+  assert.deepEqual(custom, { special: "", level: 0, color: "#c8ced8", delay: 120, duration: 600 });
+  assert.deepEqual(revealProfiles([], db), []);
+});
+
+test("les sons d’impact et leurs préambules sont synchronisés avec les cinq révélations", async () => {
+  const { localAsset } = await import("../scripts/data.js");
+  const keys = {
+    B: ["rare", "switch"], A: ["rare", "shimmer"], S: ["mythic", "resonance"],
+    SS: ["mythic", "resonance", "switch"], SSS: ["mythic", "resonance", "shimmer"]
+  };
+  const profiles = revealProfiles(Object.keys(keys).map(r => ({ r, rar: "Commun" })), null);
+  for (const p of profiles) {
+    const cues = revealSounds(p);
+    assert.deepEqual(cues.map(c => c.key), keys[p.special]);
+    assert.equal(cues[0].delay, p.delay / 1000);
+    for (const c of cues) {
+      assert.ok(c.vol > 0 && c.vol <= 1);
+      assert.ok(c.at === 0 && c.delay >= 0 && c.delay <= cues[0].delay);
+      if (c.key === "resonance") assert.equal(Math.round(c.delay * 1000) + 782, p.delay);
+    }
+    assert.deepEqual(revealSounds(p, true), [{ ...cues[0], delay: 0 }]);
+  }
+  for (const key of new Set(Object.values(keys).flat())) {
+    await access(new URL("../" + localAsset(key).split("gacha-manhwa/")[1], import.meta.url));
+  }
+});
 
 test("le lot de plus haute rareté détermine la couleur et l’origine, même en cas de doublon", () => {
   const high = { r: "SSS", rar: "Commun", origin: "Réseau" };

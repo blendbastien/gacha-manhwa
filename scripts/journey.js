@@ -52,7 +52,7 @@ export function routeFor(b = {}, itemOrigin = "") {
 }
 
 // Les raretés du Catalogue et les rangs de la bannière sont deux échelles indépendantes.
-const RARITIES = [
+export const RARITIES = [
   ["Ordinaire","#6b7280"], ["Commun","#9ca3af"], ["Commun+","#22c55e"], ["Peu Commun","#3b82f6"],
   ["Rare","#06b6d4"], ["Très Rare","#8b5cf6"], ["Épique","#ec4899"], ["Légendaire","#f59e0b"],
   ["Mythique","#ef4444"], ["Proto","#f0abfc"], ["Codex","#fde68a"], ["Nihil","#cbd5f5"],
@@ -72,6 +72,41 @@ export function rarest(results, db = catDB()) {
   const best = rars[top], rank = ranks[high];
   const color = [best?.color, rank?.color, RANK_COLORS[rank?.id]].find(validColor) || "#c8ced8";
   return { color, name: best?.name || rank?.id || "", origin: (source || fallback)?.origin || "" };
+}
+
+// Les durées sont en millisecondes. L'impact intervient entre la silhouette
+// et la découverte du nom. Seul B dépend du nombre d’objets de ce rang.
+const STAGES = [[120,600],[165,710],[230,870],[280,960],[340,1120]];
+const SIGNATURES = { B:[330,1020], A:[510,1310], S:[810,1710], SS:[1200,2180], SSS:[1680,2840] };
+
+export function revealProfiles(results, db = catDB()) {
+  const scale = db?.rars?.length ? db.rars : RARITIES;
+  const singleB = results.filter(x => x.r === "B").length === 1;
+  return results.map(x => {
+    const index = scale.findIndex(r => clean(r.name) === clean(x.rar));
+    const level = index < 0 ? 0 : Math.floor(4 * index / Math.max(1,scale.length-1));
+    const special = Object.hasOwn(SIGNATURES,x.r) && (x.r !== "B" || singleB) ? x.r : "";
+    const [delay,duration] = special ? SIGNATURES[special] : STAGES[level];
+    const { color } = rarest([x],db);
+    return { level, color, special, delay, duration };
+  });
+}
+
+// Un souffle de verre précède les rangs élevés. Toutes les pistes sont
+// raccrochées à la même horloge et annulées dès que l’on passe au lot suivant.
+export function revealSounds({ level, special, delay }, reduced = false) {
+  const hit = reduced ? 0 : delay/1000;
+  const climax = ["S","SS","SSS"].includes(special);
+  const channel = climax || level>=3 ? "mythic" : special || level>=1 ? "rare" : "reveal";
+  const cues = [{ key:channel, delay:hit, at:0, vol:climax ? .76 : .85 }];
+  if (!reduced && special) {
+    if (climax) {
+      cues.push({key:"resonance",delay:Math.max(0,hit-.782),at:0,vol:special==="SSS" ? .93 : .69});
+      if (special==="SS") cues.push({key:"switch",delay:.21,at:0,vol:.61});
+      if (special==="SSS") cues.push({key:"shimmer",delay:.02,at:0,vol:.72});
+    } else cues.push({key:special==="B"?"switch":"shimmer",delay:0,at:0,vol:.58});
+  }
+  return cues;
 }
 
 // Les rails défilent en coordonnées locales du train. Le mouvement est continu

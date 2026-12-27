@@ -1,0 +1,115 @@
+/* Le fond, la lumière et le lot partagent un même point de fuite. */
+#gm-reveal.gr-discovery .gr-present {
+  --gr-ink: color-mix(in srgb, var(--gr-ray) 53%, white);
+  --gr-aura: color-mix(in srgb, var(--gr-ray) 33%, transparent);
+  position: absolute; inset: 0; overflow: clip; isolation: isolate;
+  display: block; padding: 0; color: #fff;
+  background: radial-gradient(ellipse at 68% 47%, var(--gr-aura), transparent 49%),
+    linear-gradient(118deg, #030713 2%, #090f23 56%, #07091c);
+}
+#gm-reveal.gr-discovery .gr-present::before {
+  content: ""; z-index: -1; position: absolute; inset: 0;
+  background: url("../assets/meridien.webp") center / cover no-repeat;
+  opacity: .46; mix-blend-mode: screen;
+}
+#gm-reveal.gr-discovery .gr-present::after {
+  content: ""; z-index: 1; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, #03071ae0, #020611ae 39%, transparent 58%);
+  opacity: var(--gr-read, 1);
+}
+#gm-reveal .gr-skies, #gm-reveal .gr-glare {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%;
+  max-width: none; max-height: none; pointer-events: none;
+}
+#gm-reveal .gr-glare {
+  z-index: 3; opacity: 0;
+  background: radial-gradient(ellipse at center, white 3%, var(--gr-ink) 35%, transparent 81%);
+}
+#gm-reveal .gr-relic {
+  position: absolute; z-index: 2; left: 0; top: 0; display: grid; place-items: center;
+  aspect-ratio: 1; width: min(41vw,62vh); color: var(--gr-ink); pointer-events: none;
+  transform: translate(69vw,49vh) translate(-50%,-50%);
+}
+#gm-reveal .gr-relic .gr-art { filter: drop-shadow(0 10px 12px #0105198f) drop-shadow(0 0 2px var(--gr-ink)); }
+#gm-reveal .gr-relic.gr-shadow .gr-art { filter: brightness(0) drop-shadow(0 0 3px var(--gr-ink)); }
+#gm-reveal .gr-relic .gr-art img:not(.gr-ready) { opacity: 0; }
+#gm-reveal .gr-relic .gr-art svg { width: 62%; height: 62%; }
+#gm-reveal .gr-present .gr-ident {
+  position: absolute; z-index: 2; top: 50%; left: 8%; width: 36%; max-height: 65%;
+  display: grid; align-content: start; justify-items: start; grid-template-columns: minmax(0, 1fr);
+  gap: clamp(9px, 2.15vmin, 26px); text-shadow: 0 3px 12px #010519; animation: none;
+  padding: 0; transform: translateY(-50%); overflow: auto; scrollbar-width: thin;
+}
+#gm-reveal .gr-present .gr-series {
+  width: 100%; display: flex; align-items: center; gap: clamp(10px,1.3vw,24px);
+  font: 650 clamp(13px,2.1vmin,22px)/1.16 var(--gr-ui);
+  letter-spacing: .14em; color: var(--gr-ink); text-transform: uppercase;
+}
+#gm-reveal .gr-present .gr-series::after { display:none; }
+#gm-reveal .gr-series .gr-badge {
+  position: relative; display: grid; grid-auto-flow: column; align-items: center;
+  gap: .32em; flex: none; font: italic 850 clamp(28px,5.6vmin,72px)/1 "MS Orbitron", "Segoe UI", sans-serif;
+  letter-spacing: -.025em; color: var(--gr-ink);
+}
+#gm-reveal .gr-badge::after {
+  content: ""; width: .12em; height: .9em; margin-left: .1em; transform: skewX(-17deg);
+  border-inline: 1px solid currentColor; opacity: .68;
+}
+#gm-reveal .gr-series .gr-kind { min-width: 0; display: grid; gap: .3em; overflow-wrap: anywhere; }
+#gm-reveal .gr-kind small { color:#c8d6ed; font-size: .79em; letter-spacing: .13em; }
+#gm-reveal .gr-present .gr-ident h2 {
+  width: 100%; font: 550 clamp(23px, min(4vw,7.85vh),78px)/1.13 var(--gr-display);
+  letter-spacing: -.033em; text-wrap: balance; overflow-wrap: anywhere;
+  max-height: none; overflow: visible; text-shadow: inherit;
+}
+#gm-reveal .gr-present .gr-ident h2.gr-long { font-size: clamp(18px, min(2.5vw,5.25vh),48px); }
+#gm-reveal .gr-present .gr-ident h2.gr-wide { font-size: clamp(20px, min(3.2vw,6.45vh),59px); }
+#gm-reveal .gr-present .gr-stars {
+  display:flex; align-items: center; gap: clamp(3px,.3vw,8px); width: 100%;
+  color: #ffda88; font-size: clamp(21px,3.8vmin,50px);
+}
+#gm-reveal .gr-stars svg {
+  display: block; width: 1em; height: 1em; fill: currentColor;
+  transform-origin: center; filter: drop-shadow(0 1px 5px #f69a4338);
+}
+#gm-reveal .gr-present .gr-stars::after {
+  content: ""; flex: 1; height: 1px; margin-left: .5em;
+  background: linear-gradient(to right, #f8d896b3, transparent);
+}
+#gm-reveal .gr-present .gr-stamp {
+  display: inline-flex; gap: .63em; align-items: center; font: 600 clamp(13px,2vmin,23px)/1.25 var(--gr-ui);
+  color: #ebf3ff; border: 0; padding: 0; background: none; overflow-wrap: anywhere;
+}
+#gm-reveal .gr-stamp svg { color: var(--gr-ink); flex: none; width: 1.2em; height: 1.2em; }
+#gm-reveal.gr-discovery .gr-next { z-index: 3; }
+@media (max-aspect-ratio: 9/10) {
+  #gm-reveal.gr-discovery .gr-present::after { background: linear-gradient(0deg,#020619 7%,#030714bf 34%,transparent 53%); }
+  #gm-reveal .gr-present .gr-ident {
+    width: 88%; max-height: 30%; top: 53.5%; left: 6%; transform: none;
+    text-align: center; justify-items: center; gap: clamp(6px,1.25vh,14px);
+  }
+  #gm-reveal .gr-present .gr-ident h2 { font-size: clamp(20px,min(7.5vw,4.4vh),44px); }
+  #gm-reveal .gr-present .gr-ident h2.gr-long { font-size: clamp(16px,min(4.5vw,2.77vh),27px); }
+  #gm-reveal .gr-present .gr-ident h2.gr-wide { font-size: clamp(18px,min(6vw,3.8vh),32px); }
+  #gm-reveal .gr-series .gr-badge { font-size: clamp(20px,4vh,42px); }
+  #gm-reveal .gr-present .gr-series { width: auto; text-align: left; }
+  #gm-reveal .gr-present .gr-stars { width: auto; }
+  #gm-reveal .gr-present .gr-stars::after { display: none; }
+  #gm-reveal.gr-discovery .gr-next { gap: 7px; }
+  #gm-reveal .gr-relic { transform: translate(50vw,31vh) translate(-50%,-50%); width: min(70vw,36vh); }
+}
+@media (max-height: 520px) {
+  #gm-reveal .gr-present .gr-ident { gap: 6px; max-height: 56%; }
+  #gm-reveal .gr-present .gr-ident h2 { font-size: clamp(17px,6vh,29px); }
+  #gm-reveal .gr-present .gr-series, #gm-reveal .gr-present .gr-stamp { font-size: 12px; }
+  #gm-reveal .gr-present .gr-stars { font-size: 17px; }
+  #gm-reveal.gr-discovery .gr-next { flex-wrap:nowrap; padding: 5px 4vw 8px; gap:8px; }
+  #gm-reveal.gr-discovery .gr-steps { gap: 6px; }
+  #gm-reveal.gr-discovery .gr-next .gr-buttons button { min-width: 94px; min-height:32px; padding: 6px 12px; }
+}
+@media (max-aspect-ratio: 9/10) and (max-height: 665px) {
+  #gm-reveal .gr-present .gr-ident { max-height: 27%; gap:4px; top:51%; }
+  #gm-reveal .gr-present .gr-ident h2 { font-size: clamp(17px,5.8vw,25px); }
+  #gm-reveal.gr-discovery .gr-next { bottom: 0; padding: 0 3vw 7px; gap:6px; }
+  #gm-reveal.gr-discovery .gr-next .gr-buttons button { min-height:35px; padding: 6px 16px; }
+}

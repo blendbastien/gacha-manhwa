@@ -144,6 +144,27 @@ test("Express visible en mouvements réduits et aperçu indépendant du tirage p
   }
 });
 
+test("L’aperçu joueur présente les cinq effets et l’essai MJ isole un rang et une rareté", async () => {
+  const { travelDemo } = await import("../scripts/scene.js");
+  const before = pulls;
+  const show = travelDemo();
+  assert.equal(show.n, 10);
+  assert.equal(show.results.length, show.n);
+  assert.equal(show.results.filter(x => x.r === "B").length, 1);
+  assert.deepEqual(show.results.slice(-5).map(x => x.r), ["B","A","S","SS","SSS"]);
+  assert.equal(show.results.find(x => x.dup).frag.n, show.gain.stellar);
+  for (const rank of ["C","B","A","S","SS","SSS"]) {
+    const solo = travelDemo({ rank, rarity:"Codex", direct:true });
+    assert.ok(solo.direct && solo.pid === "demo" && solo.n === 1);
+    assert.equal(solo.results.length, 1);
+    assert.equal(solo.results[0].r, rank);
+    assert.equal(solo.results[0].rar, "Codex");
+    assert.equal(solo.gain.stellar, 0);
+    await access(new URL("../" + solo.results[0].pic.split("/" + MOD + "/")[1], import.meta.url));
+  }
+  assert.equal(pulls, before);
+});
+
 test("Les illustrations locales respectent les images personnalisées, les cosmétiques et les chemins Foundry", async () => {
   const { itemPic, ticketImg, TICKETS, img } = await import("../scripts/data.js");
   assert.equal(itemPic({ id: "VH-0044" }), "/modules/gacha-manhwa/assets/lots/legend-0.webp");
@@ -160,10 +181,10 @@ test("Les illustrations locales respectent les images personnalisées, les cosm�
   await access(new URL("../assets/meridien.webp", import.meta.url));
 });
 
-test("Les dix bruitages et l’ambiance sont intégrés au module même sans pack externe", async () => {
+test("Les onze bruitages et l’ambiance sont intégrés au module même sans pack externe", async () => {
   const { SFX, asset } = await import("../scripts/data.js");
   const sources = [...new Set(Object.values(SFX))];
-  assert.equal(sources.length, 10);
+  assert.equal(sources.length, 11);
   for (const key of [...sources, "meridien"]) {
     assert.ok(asset(key).startsWith("modules/gacha-manhwa/assets/"));
     const audio = await readFile(new URL("../" + asset(key).slice(("modules/" + MOD + "/").length), import.meta.url));
