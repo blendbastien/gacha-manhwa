@@ -451,7 +451,7 @@ async function draw({ banner, count = 1, pay = "gold", expectedCost }, actor, us
       : owned.has(e.id) || pending.has(e.id);
     const pic = itemPic(e);
     const result = {
-      id: e.id, n: e.n, r: e.rang, rar: e.rar || "", t: e.t, cat: e.cat || "",
+      id: e.id, n: e.n, r: e.rang, rar: e.rar || "", origin: e.origin || "", t: e.t, cat: e.cat || "",
       desc: String(e.desc || "").slice(0, 260), icon: pic || catIconPath(e), pic,
       dup, frag: null, feat, tier: tierOf(e.rang)
     };

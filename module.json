@@ -2,7 +2,7 @@
   "id": "gacha-manhwa",
   "title": "Gacha - Manhwa",
   "description": "Invocations façon gacha pour Manhwa Sheet : bannières personnalisables (limitées, saisonnières, permanentes), lots tirés du Catalogue ou ajoutés à la main, tirages ×1 / ×10 en Gold ou tickets, pitié et garanties réglables, doublons convertis en fragments, boutique d'échange, historique partagé, scène cinématique partagée avec animations par rang (S, SS, SSS).",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "authors": [
     {
       "name": "Bastien"
@@ -19,7 +19,8 @@
     "styles/gacha.css",
     "styles/warp.css",
     "styles/shop.css",
-    "styles/scene.css"
+    "styles/scene.css",
+    "styles/edition.css"
   ],
   "socket": true,
   "relationships": {
@@ -47,5 +48,5 @@
   },
   "url": "https://github.com/blendbastien/gacha-manhwa",
   "manifest": "https://github.com/blendbastien/gacha-manhwa/releases/latest/download/module.json",
-  "download": "https://github.com/blendbastien/gacha-manhwa/releases/download/v2.1.0/gacha-manhwa.zip"
+  "download": "https://github.com/blendbastien/gacha-manhwa/releases/download/v2.2.0/gacha-manhwa.zip"
 }

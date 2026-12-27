@@ -124,7 +124,7 @@ function header(actors, actor, b) {
         + (b?.tickets?.length ? balance("Tirages en tickets", passIcon(b), ticketPulls(actor, b), "tickets") : "")
         + balance(fragName("stellar"), frIcon("stellar"), wallet.stellar, "frags")
         + balance(fragName("astral"), frIcon("astral"), wallet.astral, "frags") : ""}</div>
-    <div class="gw-controls">${game.user.isGM ? `<button data-a="edit" title="Éditeur de bannières">${icon("pen-ruler")}<span>Éditer</span></button>
+    <div class="gw-controls">${game.user.isGM ? `<button data-a="edit" title="Édition">${icon("pen-ruler")}<span>Édition</span></button>
       <button data-a="gmtools" title="Offrir des tirages ou imposer un résultat">${icon("crown")}<span>MJ</span></button>` : ""}
       <button data-a="prefs" title="Révélation et spectateurs · ${modeLabel()}" aria-label="Révélation et spectateurs · ${modeLabel()}">${icon("sliders")}<span>${modeLabel()}</span></button>
       <button data-a="vol" title="Volume" aria-label="Volume">${icon("volume-high")}</button></div></header>`;
@@ -350,13 +350,7 @@ export class WarpApp extends ApplicationV2 {
       if (this.rendered && current !== setting("sceneMode")) { BGM.stop(); BGM.start(); this.render(); }
       return;
     }
-    if (action === "preview") {
-      if (Scene.current || Lobby.current) return;
-      prepareExpress();
-      const demo = demoShow("SSS", null, { sampleCatalogue: false });
-      BGM.duck(true);
-      return Scene.play(demo, { mode: "express" });
-    }
+    if (action === "preview") return previewTravel(bannerById(this.sel));
     if (action === "vol") return volPop(el);
     if (action === "prize") return prizeDialog(itemById(el.dataset.id));
     if (action === "shop") return this.openShop();
@@ -597,10 +591,24 @@ export async function gmTools(b) {
     await actor.setFlag(MOD, "force", { id, banner: r.b, t: Date.now() }); return ui.notifications.info(`${actor.name} obtiendra « ${itemById(id)?.n || id} » à sa prochaine synthèse.`);
   }
 }
+// L’essai utilise le brouillon de la bannière et des objets fictifs. Aucun appel au MJ.
+export function previewTravel(banner, tier = "SSS") {
+  if (pending || Scene.current || Lobby.current) return;
+  prepareExpress();
+  const show = demoShow(tier, null, { sampleCatalogue: false });
+  if (banner) show.banner = foundry.utils.deepClone(banner);
+  BGM.duck(true);
+  return Scene.play(show, { mode: "express" });
+}
+
 export async function demoMenu() {
   if (setting("sceneMode") === "express") prepareExpress();
   let fake = false; const cb = (ev, btn) => { fake = !!btn.form?.fake?.checked; return btn.dataset.action; };
   const t = await DialogV2.wait({ window: { title: "Tester les animations", icon: "fa-solid fa-clapperboard" }, classes: ["gm-app", "gm-dialog"], content: `<p>Rejoue une synthèse ×10 fictive (aucun objet créé, rien n'est dépensé) avec, au milieu, un objet du palier choisi.</p><label class="gm-check"><input type="checkbox" name="fake"> Fausse alerte de rareté (rangs S, SS, SSS)</label>`,
     buttons: [{ action: "low", label: "Commun", callback: cb }, { action: "mid", label: "A / B", callback: cb }, { action: "S", label: "Rang S", callback: cb }, { action: "SS", label: "Rang SS", callback: cb }, { action: "SSS", label: "Rang SSS", default: true, callback: cb }], rejectClose: false });
-  if (!t) return; const lower = { S: "mid", SS: "S", SSS: "SS" }; BGM.duck(true); Scene.play(demoShow(t, fake && lower[t] ? lower[t] : null), {});
+  if (!t) return; const lower = { S: "mid", SS: "S", SSS: "SS" }; const show = demoShow(t, fake && lower[t] ? lower[t] : null);
+  const banner = bannerById(WarpApp.instance?.sel);
+  if (banner) show.banner = banner;
+  BGM.duck(true);
+  Scene.play(show, {});
 }

@@ -360,3 +360,10 @@ test("réponse réseau, seule la réponse du MJ attendu résout la demande", asy
   };
   assert.equal(await pull(), "oui");
 });
+
+test("le résultat destiné à la scène conserve le monde du Catalogue sans alourdir l’historique", async () => {
+  entries[0].origin = "Nova";
+  const out = await pull();
+  assert.equal(out.results[0].origin, "Nova");
+  assert.equal(settings.history.gm[0].res[0].origin, undefined);
+});

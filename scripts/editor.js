@@ -1,7 +1,10 @@
-/* Gacha Manhwa — éditeur des bannières (MJ) + réglages généraux + recherche dans le Catalogue. */
-import { MOD, CAT, esc, ensureVisuals, setting, asset, ASSETS, TICKETS, DEFAULT_CLIMAX, climaxOf, banners, newBanner, poolOf, rankList, rankColor, catDB, catTypes, catTree, catWorlds, itemById, catIconPath, DEFAULT_RATES, DEFAULT_FRAG, fragName, uid, itemPic, RATE_PRESETS, pityRank, shopBlocks } from "./data.js";
-import { bgOf, thumbOf, bannerMainHTML } from "./warp.js";
+/* Édition MJ et sélection des objets du Catalogue. */
+import { absUrl, itemResolver, bannerLive, worldEvent, MOD, CAT, esc, ensureVisuals, setting, asset, localAsset, ASSETS, TICKETS, DEFAULT_CLIMAX, climaxOf, banners, newBanner, poolOf, rankList, rankColor, catDB, catTypes, catTree, catWorlds, itemById, catIconPath, DEFAULT_RATES, DEFAULT_FRAG, fragName, uid, itemPic, RATE_PRESETS, shopBlocks } from "./data.js";
+import { previewTravel, bgOf, thumbOf, bannerMainHTML } from "./warp.js";
 import { universe, lookFor, planetById, galaxyOf, GALAXY_PRESETS, PLANET_PRESETS, skinChoices, DEFAULT_UNIVERSE, tramColors, TRAM_COLOR_DEFAULTS } from "./universe.js";
+import { effectiveRates } from "./engine.js";
+import { bindSounds } from "./audio.js";
+import { routeFor } from "./journey.js";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 const FP = () => foundry.applications.apps?.FilePicker?.implementation ?? globalThis.FilePicker;
 
@@ -30,127 +33,559 @@ export async function catSearch({ title = "Choisir dans le Catalogue", multi = t
     buttons: [{ action: "ok", label: multi ? "Valider" : "Choisir", icon: "fa-solid fa-check", default: true, callback: () => [...picked] }, { action: "cancel", label: "Annuler" }], rejectClose: false }).then(r => Array.isArray(r) ? r : null);
 }
 
-const H4_ICON = { "Emplacements d'images": "fa-images", "Tirés du Catalogue": "fa-book-open", "Préréglages de difficulté": "fa-gauge-high", "Tickets acceptés par cette bannière": "fa-ticket", "Garantie (pitié)": "fa-shield-heart", "Minimum garanti sur 10 tirages": "fa-medal",
-  "Doublons et annonces": "fa-clone", "Fichiers (sons et vidéos)": "fa-photo-film", "Fragments": "fa-gem", "Annonces": "fa-bullhorn", "Climax des musiques de révélation": "fa-music", "Habillage du train": "fa-train-subway", "Couleurs du tram": "fa-palette", "Menu de la fiche Manhwa": "fa-bars" };
-const TABS = [["look", "Apparence", "fa-palette"], ["pool", "Contenu", "fa-boxes-stacked"], ["rates", "Taux", "fa-percent"], ["cost", "Coûts & tickets", "fa-coins"], ["rules", "Règles", "fa-scale-balanced"], ["univ", "Univers", "fa-earth-americas"], ["gen", "Réglages généraux", "fa-gear"]];
-const get = (o, p) => foundry.utils.getProperty(o, p);
+const TABS = [
+  ["look", "Bannière", "image"], ["voyage", "Voyage", "train"],
+  ["pool", "Lots", "box-open"], ["rates", "Taux", "percent"],
+  ["cost", "Coûts", "ticket"], ["rules", "Règles", "shield-halved"]
+];
+const COMMON = [["univ", "Univers", "earth-europe"], ["gen", "Réglages", "gear"]];
+const SCENES = [
+  ["auto", "Automatique", "wand-magic-sparkles"], ["planet", "Planète", "earth-americas"],
+  ["galaxy", "Galaxie", "meteor"], ["city", "Ville", "city"], ["custom", "Image", "folder-open"]
+];
+const get = (o, key) => foundry.utils.getProperty(o, key);
+const set = (o, key, value) => foundry.utils.setProperty(o, key, value);
+const clone = o => foundry.utils.deepClone(o);
+const number = n => Number(n || 0).toLocaleString("fr-FR", { maximumFractionDigits: 5 });
+const icon = name => `<i class="fa-solid fa-${name}" aria-hidden="true"></i>`;
+const option = (k, name, value) => `<option value="${esc(k)}"${k === value ? " selected" : ""}>${esc(name)}</option>`;
+const options = (entries, value) => entries.map(([k, name]) => option(k, name, value)).join("");
+const pressed = value => `aria-pressed="${!!value}"`;
+const checked = value => value ? " checked" : "";
+const disabled = value => value ? " disabled" : "";
+const tagged = (title, hint = "") => `<div class="ge-title"><h3>${title}</h3>${hint ? `<p>${hint}</p>` : ""}</div>`;
+const label = (title, inner, hint = "", cls = "") => `<label class="ge-field ${cls}"><span>${title}</span>${inner}${hint ? `<small>${hint}</small>` : ""}</label>`;
+const toggle = (title, attr, state, hint = "") => `<label class="ge-toggle">
+    <input type="checkbox" ${attr}${checked(state)}><i aria-hidden="true"></i>
+    <span>${title}${hint ? `<small>${hint}</small>` : ""}</span></label>`;
+const tool = (action, symbol, hint, attrs = "") => `<button type="button" class="ge-tool" data-a="${action}" title="${hint}" aria-label="${hint}" ${attrs}>${icon(symbol)}</button>`;
+const btn = (action, symbol, title, attrs = "") => `<button type="button" class="ge-btn" data-a="${action}" ${attrs}>${icon(symbol)}${title}</button>`;
+const rank = r => `<b class="ge-rank" style="--rank:${esc(rankColor(r))}">${esc(r)}</b>`;
+const fieldValue = el => el.type === "checkbox" ? el.checked : ["range", "number"].includes(el.type) ? Number(el.value) : el.value;
+const previewButton = () => btn("travel", "circle-play", "Essai gratuit", 'title="Jouer le voyage sans enregistrer ni rien dépenser"');
+const visibility = b => !b.on ? "Désactivée" : bannerLive(b) ? "En ligne" : Date.parse(b.end) < Date.now() ? "Terminée" : "En attente";
+const scenes = Object.fromEntries(SCENES.map(([key, name]) => [key, name]));
+const modeOf = b => Object.hasOwn(scenes, b.trip?.backdrop) ? b.trip.backdrop : "auto";
+const arrayAt = (o, key) => {
+  const value = get(o, key);
+  return Array.isArray(value) ? value : String(value || "").split(",").map(x => x.trim()).filter(Boolean);
+};
+
+// Préserver les très faibles taux et absorber l’écart d’arrondi sur le poids le plus élevé.
+function normalize(b) {
+  const ranks = rankList();
+  const values = ranks.map(r => Math.max(0, Number(b.rates[r]) || 0));
+  const sum = values.reduce((a, n) => a + n, 0);
+  if (!sum || !Number.isFinite(sum)) return false;
+  const percentages = values.map(v => Math.round(v / sum * 1e7));
+  percentages[values.indexOf(Math.max(...values))] += 1e7 - percentages.reduce((a, n) => a + n, 0);
+  for (const [i, r] of ranks.entries()) b.rates[r] = percentages[i] / 1e5;
+  return true;
+}
 
 export class EditorApp extends ApplicationV2 {
-  static MIN_SIZE = { w: 620, h: 420 }; /* taille minimale (appliquée par Manhwa Sheet) */
-  static DEFAULT_OPTIONS = { id: "gm-editor", classes: ["gm-app", "gm-editor"], window: { title: "Appel des Étoiles — Éditeur des bannières", icon: "fa-solid fa-pen-ruler", resizable: true }, position: { width: 1360, height: 800 } };
-  static open(sel) { if (!game.user.isGM) return null; const a = foundry.applications.instances.get("gm-editor") || new EditorApp(); if (sel) a.sel = sel; a.render({ force: true }); return a; }
-  constructor(o) { super(o); this.source = JSON.stringify(setting("banners")); this.list = foundry.utils.deepClone(banners()); this.sel = this.list[0]?.id || null; this.tab = "look"; this.dirty = false; }
-  _onFirstRender() {
-    ensureVisuals().then(() => { if (this.rendered) this.refreshPreview(); });
+  static MIN_SIZE = { w: 420, h: 370 };
+  static DEFAULT_OPTIONS = {
+    id: "gm-editor", classes: ["gm-app", "gm-editor"],
+    window: { title: "Édition", icon: "fa-solid fa-pen-nib", resizable: true },
+    position: { width: 1260, height: 760 }
+  };
+  static open(sel) {
+    if (!game.user.isGM) return null;
+    const app = foundry.applications.instances.get("gm-editor") || new EditorApp();
+    if (sel && app.list.some(b => b.id === sel)) app.sel = sel;
+    app.render({ force: true });
+    return app;
   }
-  async saveBanners() {
-    if (!this.dirty) return true;
-    if (JSON.stringify(setting("banners")) !== this.source) {
-      ui.notifications.warn("Les bannières ont changé depuis l’ouverture. Copie tes modifications puis rouvre l’éditeur pour récupérer la dernière version.");
-      return false;
-    }
-    const copy = foundry.utils.deepClone(this.list);
-    await game.settings.set(MOD, "banners", copy);
+
+  constructor(opts) {
+    super(opts);
     this.source = JSON.stringify(setting("banners"));
-    this.dirty = JSON.stringify(copy) !== JSON.stringify(this.list);
-    return !this.dirty;
+    this.list = clone(banners());
+    this.sel = this.list[0]?.id || null;
+    this.tab = "look";
+    this.dirty = false;
+    this.tier = "SSS";
+    this.folds = new Set();
+    this.openTypes = new Set();
+    this.previewSeq = 0;
+    this.settingsQueue = Promise.resolve();
   }
   get b() { return this.list.find(x => x.id === this.sel) || null; }
+  get common() { return COMMON.some(([key]) => key === this.tab); }
+
+  _onFirstRender() {
+    if (setting("catalogueArt")) ensureVisuals().then(() => { if (this.rendered) this.refreshPreview(); });
+  }
+  async saveBanners() {
+    if (!game.user.isGM) return false;
+    if (!this.dirty) return true;
+    if (this.saving) return this.saving;
+    if (JSON.stringify(setting("banners")) !== this.source) {
+      ui.notifications.warn("Un autre MJ a modifié les bannières. Copie tes changements puis rouvre Édition pour récupérer sa version.");
+      return false;
+    }
+    const copy = clone(this.list);
+    this.saving = Promise.resolve().then(async () => {
+      try {
+        await game.settings.set(MOD, "banners", copy);
+        this.source = JSON.stringify(setting("banners"));
+        this.dirty = JSON.stringify(copy) !== JSON.stringify(this.list);
+        return !this.dirty;
+      } catch (error) {
+        this.report(error);
+        return false;
+      } finally {
+        this.saving = null;
+        this.syncStatus();
+      }
+    });
+    this.syncStatus();
+    return this.saving;
+  }
+  report(error) {
+    console.error(MOD, error);
+    ui.notifications.error("L’action a échoué. Vérifie les réglages avant de réessayer.");
+  }
+
+  // Les objets du monde (fragments, couleurs…) sont relus à chaque écriture. Deux
+  // champs modifiés très vite ne peuvent plus s’écraser depuis ce poste.
+  write(key, update) {
+    const operation = this.settingsQueue.then(async () => {
+      if (!game.user.isGM) return;
+      const value = typeof update === "function" ? update(clone(setting(key) || {})) : update;
+      await game.settings.set(MOD, key, value);
+    });
+    this.settingsQueue = operation.catch(error => this.report(error));
+    return this.settingsQueue;
+  }
+  poolFor(b) {
+    const db = catDB(), season = worldEvent();
+    if (!this.cached || this.cached.banner !== b || this.cached.db !== db || this.cached.season !== season) {
+      this.cached = { banner: b, db, season, pool: poolOf(b) };
+    }
+    return this.cached.pool;
+  }
+  syncStatus() {
+    const status = this.element?.querySelector(".ge-status");
+    if (!status) return;
+    status.classList.toggle("edited", this.dirty);
+    status.textContent = this.saving ? "Enregistrement…" : this.dirty ? "Brouillon modifié" : "Enregistré";
+    const save = this.element.querySelector('[data-a="save"]');
+    if (save) save.disabled = !this.dirty || !!this.saving;
+  }
+  touch(rerender = true) {
+    this.dirty = true;
+    this.syncStatus();
+    if (rerender && this.rendered) return this.render();
+  }
+
+  nav([key, name, symbol]) {
+    return `<button type="button" data-a="tab" data-t="${key}" ${pressed(this.tab === key)}>${icon(symbol)}<span>${name}</span></button>`;
+  }
+  sidebar() {
+    const cards = this.list.map(x => `<button type="button" class="ge-banner" data-a="sel" data-id="${esc(x.id)}"
+      ${pressed(!this.common && x.id === this.sel)} style="--thumb:${thumbOf(x)}">
+      <small><i class="ge-dot" data-live="${bannerLive(x)}" title="${visibility(x)}"></i>${x.kind === "limited" ? "Limitée" : "Permanente"}</small>
+      <b>${esc(x.name || "Sans titre")}</b>
+    </button>`).join("");
+    return `<aside class="ge-list">
+      <div class="ge-listtitle"><h3>Bannières</h3>
+        <select data-k="switch" aria-label="Bannière active">${options(this.list.map(b => [b.id, b.name || "Sans titre"]), this.sel)}</select>
+        ${tool("add", "plus", "Nouvelle bannière")}</div>
+      <div class="ge-banners">${cards}</div>
+      <nav aria-label="Paramètres du monde">${COMMON.map(t => this.nav(t)).join("")}</nav>
+    </aside>`;
+  }
+  tools(b) {
+    const i = this.list.indexOf(b);
+    const controls = [
+      ["up", "arrow-up", "Monter", !i], ["down", "arrow-down", "Descendre", i === this.list.length - 1],
+      ["dup", "clone", "Dupliquer"], ["del", "trash-can", "Supprimer"]
+    ];
+    return `<div class="ge-tools">${controls.map(([action, symbol, hint, off]) =>
+      tool(action, symbol, hint + " la bannière", `data-id="${esc(b.id)}"${disabled(off)}`)).join("")}</div>`;
+  }
   async _renderHTML() {
-    const b = this.b; const L = this.list;
-    const side = `<aside class="ge-list">${L.map((x, i) => `<div class="it${x.id === this.sel ? " on" : ""}" data-a="sel" data-id="${x.id}" style="--b1:${esc(x.color)};--b2:${esc(x.color2)};--img:${thumbOf(x)}"><span class="nm">${esc(x.name)}</span><span class="st">${x.on ? (x.kind === "limited" ? "Limitée" : "Permanente") : "Désactivée"}</span><span class="ops"><i data-a="up" data-id="${x.id}" class="fa-solid fa-chevron-up" title="Monter"></i><i data-a="dup" data-id="${x.id}" class="fa-solid fa-clone" title="Dupliquer"></i><i data-a="del" data-id="${x.id}" class="fa-solid fa-trash" title="Supprimer"></i></span></div>`).join("")}
-      <button data-a="add"><i class="fa-solid fa-plus"></i> Nouvelle bannière</button></aside>`;
-    const foot = `<footer class="ge-foot"><span class="hint">${this.dirty ? "Modifications non enregistrées" : "Tout est enregistré"}</span><button data-a="open"><i class="fa-solid fa-eye"></i> Voir la page</button><button data-a="save" class="ok"${this.dirty ? "" : " disabled"}><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button></footer>`;
-    const tabs = `<nav class="ge-tabs">${TABS.map(([k, n, ic]) => `<a data-a="tab" data-t="${k}" class="${this.tab === k ? "on" : ""}"><i class="fa-solid ${ic}"></i>${n}</a>`).join("")}</nav>`;
-    let body = ""; if (this.tab === "gen") body = this.gen(); else if (this.tab === "univ") body = this.univ(); else if (!b) body = `<p class="hint big">Crée une bannière à gauche.</p>`; else body = this[this.tab](b);
-    body = body.replace(/<h4>([^<]+)<\/h4>/g, (m, t) => `<h4><i class="fa-solid ${H4_ICON[t.trim()] || "fa-sliders"}"></i> ${t}</h4>`);
-    return `<div class="ge">${side}<section class="ge-main">${tabs}<div class="ge-body ge-t-${this.tab}">${body}</div>${foot}</section></div>`;
+    const b = this.b;
+    const scope = this.common
+      ? `<nav class="ge-tabs ge-commons">${btn("tab", "arrow-left", "Bannières", 'data-t="look"')}<span>${icon("globe")} Paramètres communs · sauvegarde automatique</span></nav>`
+      : `<nav class="ge-tabs" aria-label="Modifier la bannière">${TABS.map(t => this.nav(t)).join("")}</nav>`;
+    const body = this.common || b ? this[this.tab](b)
+      : `<div class="ge-empty">${tagged("Aucune bannière")}${btn("add", "plus", "Créer une bannière")}</div>`;
+    return `<div class="ge">
+      <header class="ge-header">
+        <h2><i class="ge-mark">${icon("pen-nib")}</i>Édition</h2>
+        <div class="ge-actions">
+          <span class="ge-status edited" role="status"></span>
+          ${b ? btn("open", "arrow-up-right-from-square", "Voir la page", 'title="Enregistrer puis ouvrir le synthétiseur"') : ""}
+          ${btn("save", "check", "Enregistrer", disabled(!this.dirty))}
+        </div>
+      </header>
+      ${this.sidebar()}
+      <main class="ge-main">${scope}<section class="ge-body ge-t-${this.tab}">${body}</section></main>
+    </div>`;
   }
-  f(label, inner, cls = "", hint = "") { if (/^\s*<input type="checkbox"/.test(inner)) return `<label class="fl fck ${cls}">${inner}<i class="tg"></i><span>${label}${hint ? `<em>${hint}</em>` : ""}</span></label>`;   /* 1.22 : une case = un interrupteur compact, plus une ligne entière */
-    return `<label class="fl ${cls}"><span>${label}</span>${inner}${hint ? `<em>${hint}</em>` : ""}</label>`; }
-  inp(p, type = "text", extra = "") { const v = get(this.b, p); return type === "checkbox" ? `<input type="checkbox" data-p="${p}"${v ? " checked" : ""} ${extra}>` : `<input type="${type}" data-p="${p}" value="${esc(v ?? "")}" ${extra}>`; }
-  imgSlot(p, label, hint) { const v = get(this.b, p) || ""; return `<div class="slot"><div class="pv" style="${v ? `background-image:url('${esc(v)}')` : ""}">${v ? "" : '<i class="fa-regular fa-image"></i>'}</div><div class="in"><b>${label}</b><em>${hint}</em><div class="row"><input type="text" data-p="${p}" value="${esc(v)}" placeholder="chemin de l'image"><button data-a="pick" data-p="${p}" title="Parcourir"><i class="fa-solid fa-folder-open"></i></button>${v ? `<button data-a="clr" data-p="${p}" title="Vider"><i class="fa-solid fa-xmark"></i></button>` : ""}</div></div></div>`; }
+
+  text(title, key, placeholder = "", hint = "") {
+    return label(title, `<input type="text" data-p="${key}" value="${esc(get(this.b, key) || "")}" placeholder="${esc(placeholder)}">`, hint);
+  }
+  numeric(title, key, attrs, hint = "") {
+    return label(title, `<input type="number" data-p="${key}" value="${esc(get(this.b, key) ?? 0)}" ${attrs}>`, hint);
+  }
+  flag(title, key, hint = "", fallback = false) {
+    return toggle(title, `data-p="${key}"`, get(this.b, key) ?? fallback, hint);
+  }
+  fold(key, title, content, count = "") {
+    return `<details class="ge-fold" data-fold="${key}"${this.folds.has(key) ? " open" : ""}>
+      <summary>${title}${count !== "" ? `<small>${esc(count)}</small>` : ""}${icon("chevron-down")}</summary>
+      <div class="ge-stack">${content}</div>
+    </details>`;
+  }
+  imgSlot(key, name, hint) {
+    const value = get(this.b, key) || "";
+    return `<div class="ge-file">
+      <label class="ge-field"><span>${name}</span>
+        <input type="text" data-p="${key}" value="${esc(value)}" placeholder="${hint}"></label>
+      ${tool("pick", "folder-open", "Choisir une image", `data-p="${key}"`)}
+      ${tool("clr", "xmark", "Effacer l’image", `data-p="${key}"${disabled(!value)}`)}
+    </div>`;
+  }
   look(b) {
-    return `<div class="ge-look"><div class="ge-form">
-      <div class="grid2">${this.f("Nom", this.inp("name"))}${this.f("Étiquette", this.inp("tag"), "", "ex. Synthèse limitée, Collaboration…")}${this.f("Sous-titre", this.inp("sub"), "c2")}${this.f("Texte d'ambiance", `<textarea data-p="lore" rows="2">${esc(b.lore)}</textarea>`, "c2", "Visible dans les détails et sous le titre en l’absence de sous-titre.")}
-      ${this.f("Couleur principale", this.inp("color", "color"))}${this.f("Couleur d'accent", this.inp("color2", "color"))}</div>
-      <h4>Emplacements d'images</h4><div class="slots">${this.imgSlot("img.bg", "Fond", "Grande image de fond (paysage 16:9, 1920 × 1080).")}${this.imgSlot("img.art", "Illustration", "Personnage ou objet mis en avant (PNG détouré).")}${this.imgSlot("img.thumb", "Vignette", "Petite image de la liste à gauche (sinon le fond).")}${this.imgSlot("img.logo", "Logo", "Titre graphique ou emblème, en haut à droite.")}</div>
-      <div class="grid3">${this.f("Illustration : horizontal (%)", this.inp("art.x", "range", 'min="0" max="100"'))}${this.f("Vertical (%)", this.inp("art.y", "range", 'min="0" max="100"'))}${this.f("Taille (%)", this.inp("art.scale", "range", 'min="30" max="220"'))}</div>
-      ${this.voyage(b)}</div>
-      <aside class="ge-side"><div class="ge-stagewrap"><div class="ge-stage"><section class="gw-main${b.img?.bg ? "" : " gen"}${b.kind === "limited" ? " lim" : ""}" style="--b1:${esc(b.color)};--b2:${esc(b.color2)};--bg:${bgOf(b)}">${bannerMainHTML(b, { ph: true })}</section></div><div class="ge-stagehint"><i class="fa-solid fa-hand-pointer"></i> ${b.img?.art ? 'Glisse l’illustration et règle sa taille à la molette.' : 'Aperçu de la bannière'}</div></div>
-        <div class="ge-pvs"><div><canvas class="ge-pv" data-pv="banner"></canvas><small>Planète et galaxie de la bannière</small></div><div><canvas class="ge-tv" data-tv="banner"></canvas><small>Train avec son habillage</small></div></div></aside></div>`;
+    const pool = this.poolFor(b);
+    return `<div class="ge-split">
+      <div class="ge-stack">
+        <div class="ge-heading">${tagged("Présentation")}${this.tools(b)}</div>
+        ${this.text("Nom de la bannière", "name", "Nom affiché")}
+        <div class="ge-pair">
+          ${label("Type", `<select data-p="kind">${options([["standard","Permanente"], ["limited","Limitée"]], b.kind)}</select>`)}
+          ${this.text("Étiquette", "tag", "Synthèse permanente")}
+        </div>
+        ${this.text("Sous-titre", "sub", "Accroche sous le titre")}
+        ${label("Texte d’ambiance", `<textarea data-p="lore" rows="3" placeholder="Visible dans les détails de la bannière">${esc(b.lore)}</textarea>`)}
+        ${this.fold("images", "Images et cadrage", `
+          ${this.imgSlot("img.bg", "Fond", "Paysage 16:9")}
+          ${this.imgSlot("img.art", "Illustration à placer", "Personnage ou objet détouré")}
+          <div class="ge-trio">${[["x","Horizontal"],["y","Vertical"],["scale","Taille"]].map(([key, name]) =>
+            label(name, `<input type="range" min="${key === "scale" ? 30 : 0}" max="${key === "scale" ? 220 : 100}" data-p="art.${key}" value="${Number(b.art[key])}">`)).join("")}</div>
+          ${this.imgSlot("img.thumb", "Vignette", "Dans la liste des bannières")}
+          ${this.imgSlot("img.logo", "Emblème", "En haut à droite")}
+        `)}
+        ${this.fold("colors", "Couleurs", `<div class="ge-pair">${[["color","Fond"],["color2","Accent"]].map(([key, title]) =>
+          label(title, `<input type="color" data-p="${key}" value="${esc(b[key])}">`)).join("")}</div>`)}
+      </div>
+      <aside class="ge-preview">
+        <div class="ge-heading">${tagged("Aperçu")}${this.flag("Active", "on")}</div>
+        <div class="ge-frame"><div class="ge-stage">
+          <section class="gw-main" style="--b1:${esc(b.color)};--b2:${esc(b.color2)};--bg:${bgOf(b)}">${bannerMainHTML(b, { ph: true, pool })}</section>
+        </div></div>
+        <small class="ge-art-tip"${b.img?.art ? "" : " hidden"}>${icon("hand-pointer")} Déplace l’illustration et règle sa taille à la molette.</small>
+        <div class="ge-stats">${[["1 tirage", `${number(b.cost.x1)} Gold`, "cost"], ["10 tirages", `${number(b.cost.x10)} Gold`, "cost"], ["Lots disponibles", number(Object.values(pool).reduce((a,v) => a + v.length, 0)), "pool"]].map(([key, value, tab]) =>
+          `<button type="button" data-a="tab" data-t="${tab}"><small>${key}</small><b>${value}</b></button>`).join("")}</div>
+        <div class="ge-launch">${previewButton()}${btn("tab", "train", "Régler le voyage", 'data-t="voyage"')}</div>
+      </aside>
+    </div>`;
   }
-  /* planète, habillage du train et panneau « Destination » de la bannière */
+
+
+  panorama(b) {
+    const { src, kind, from, to } = routeFor(b);
+    return `<img src="${esc(src)}" alt="">
+      <span class="ge-scene">${icon("panorama")} ${esc(scenes[kind])}</span>
+      ${b.trip?.on === false ? "" : `<div><small>${esc(b.trip?.label || "Destination")}</small>
+        <strong>${esc(from)} ${icon("arrow-right-long")} ${esc(to)}</strong></div>`}`;
+  }
+  view3d(planet, train) {
+    return `<div class="ge-models">
+      ${btn("preview3d", "cube", "Aperçu 3D", 'aria-expanded="false"')}
+      <div hidden>
+        ${planet ? '<canvas class="ge-pv" aria-label="Planète et galaxie"></canvas>' : ""}
+        ${train ? '<canvas class="ge-tv" aria-label="Habillage du train"></canvas>' : ""}
+      </div>
+    </div>`;
+  }
   voyage(b) {
-    const u = universe(); const p = planetById(b.planet, u); const tp = b.trip || {};
-    const opts = u.galaxies.map(g => `<optgroup label="${esc(g.name)}">${u.planets.filter(x => x.galaxy === g.id).map(x => `<option value="${esc(x.id)}"${x.id === p?.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</optgroup>`).join("");
-    return `<h4><i class="fa-solid fa-earth-americas"></i> Voyage</h4><div class="ge-voy"><div class="grid2">
-      ${this.f("Planète", `<select data-p="planet">${opts}</select>`, "", `galaxie : ${esc(galaxyOf(p, u)?.name || "—")} · planètes et galaxies dans l'onglet Univers`)}
-      ${this.f("Habillage du train", `<select data-p="skin"><option value=""${!b.skin ? " selected" : ""}>Réglage général</option>${skinChoices().map(([k, n]) => `<option value="${esc(k)}"${b.skin === k ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`, "", "la saison et l'événement viennent de Manhwa Sheet (Menu › Réglages)")}
-      ${this.f("Panneau « Destination »", `<input type="checkbox" data-p="trip.on"${tp.on !== false ? " checked" : ""}>`, "", "affiché au départ du train")}${this.f("Galaxie sous la destination", `<input type="checkbox" data-p="trip.galaxy"${tp.galaxy !== false ? " checked" : ""}>`)}
-      ${this.f("Titre", `<input type="text" data-p="trip.label" value="${esc(tp.label || "")}" placeholder="Destination">`)}${this.f("Départ", `<input type="text" data-p="trip.from" value="${esc(tp.from || "")}" placeholder="(icône de train)">`, "", "ex. Gare d'Orbis")}
-      ${this.f("Arrivée", `<input type="text" data-p="trip.to" value="${esc(tp.to || "")}" placeholder="${esc(p?.name || "")}">`, "c2", "vide = nom de la planète")}</div></div>`;
+    const u = universe(), p = planetById(b.planet, u);
+    const groups = u.galaxies.map(g => `<optgroup label="${esc(g.name)}">${
+      options(u.planets.filter(x => x.galaxy === g.id).map(x => [x.id, x.name]), b.planet)
+    }</optgroup>`).join("");
+    const mode = modeOf(b);
+    const hints = {
+      auto: "Le décor suit le départ, le monde filtré ou la destination. Si rien n’est défini, il suit le lot le plus rare.",
+      planet: "Le train file au-dessus de l’horizon planétaire.",
+      galaxy: "Le train traverse une nébuleuse.",
+      city: "Le train survole Astropolis.",
+      custom: "Choisis une image panoramique. Sans image, le décor reste automatique."
+    };
+    return `<div class="ge-split">
+      <div class="ge-stack">
+        ${tagged("Itinéraire")}
+        ${this.text("Départ", "trip.from", "Ex. Gare de Séoul")}
+        ${label("Planète", `<select data-p="planet">${option("", "Par défaut", b.planet || "")}${groups}</select>`)}
+        ${this.text("Arrivée", "trip.to", (b.planet && p?.name) || b.name)}
+        ${tagged("Décor", hints[mode])}
+        <div class="ge-scenes">${SCENES.map(([key, name, symbol]) =>
+          `<button type="button" data-a="backdrop" data-v="${key}" ${pressed(key === mode)}>${icon(symbol)}${name}</button>`).join("")}</div>
+        ${mode === "custom" ? this.imgSlot("trip.background", "Image personnelle", "Image au format paysage") : ""}
+        ${this.fold("dest", "Panneau de destination", `
+          ${this.flag("Afficher le panneau", "trip.on", "", true)}
+          ${this.text("Titre du panneau", "trip.label", "Destination")}
+          ${this.flag("Afficher la galaxie", "trip.galaxy", "", true)}
+        `)}
+        ${label("Habillage du train", `<select data-p="skin">${options([["", "Réglage général"], ...skinChoices()], b.skin || "")}</select>`)}
+        ${this.view3d(true, true)}
+      </div>
+      <aside class="ge-preview">
+        ${tagged("Aperçu du voyage")}
+        <div class="ge-panorama">${this.panorama(b)}</div>
+        <div class="ge-launch">
+          ${label("Rareté de l’essai", `<select data-k="tier">${options([["low","Rare"], ["mid","Épique"], ["S","Légendaire"], ["SS","Mythique"], ["SSS","Artefact"]], this.tier)}</select>`)}
+          ${previewButton()}
+        </div>
+        <small>La couleur des portes suit la plus haute rareté obtenue. L’essai utilise le brouillon, sans consommer de ticket ni modifier les compteurs.</small>
+      </aside>
+    </div>`;
+  }
+
+  choice(key, value, text, active) {
+    return `<button type="button" data-a="tog" data-p="${key}" data-v="${esc(value)}" ${pressed(active)}>${text}</button>`;
+  }
+  choices(key, list, hint) {
+    const selected = new Set(arrayAt(this.b, key));
+    const known = new Set(list.map(([id]) => id));
+    // Les entrées absentes du Catalogue restent visibles et peuvent être retirées.
+    for (const id of selected) if (!known.has(id)) list.push([id, `${esc(id)} · indisponible`]);
+    return `<div class="ge-choices">${list.map(([id, name]) =>
+      this.choice(key, id, name, selected.has(id))).join("") || `<small>${hint}</small>`}</div>`;
+  }
+  tree(b) {
+    const selected = new Set(arrayAt(b, "pool.cats")), types = new Set(b.pool.types);
+    const q = (this.catQ || "").trim().toLowerCase();
+    const matches = term => term.toLowerCase().includes(q);
+    const html = catTree().filter(t => !types.size || types.has(t.id)).map(t => {
+      const categories = t.cats.filter(c => !q || matches(c.name) || c.subs.some(matches));
+      if (!categories.length) return "";
+      const open = !!q || this.openTypes.has(t.id);
+      const rows = open ? categories.map(c => {
+        const key = `${t.id}|${c.name}`;
+        const subs = c.subs.filter(x => !q || matches(x) || matches(c.name)).map(x =>
+          this.choice("pool.cats", `${key}|${x}`, esc(x), selected.has(`${key}|${x}`)));
+        return `<div class="ge-choices">${this.choice("pool.cats", key, `<b>${esc(c.name)}</b>`, selected.has(key))}${subs.join("")}</div>`;
+      }).join("") : "";
+      return `<button type="button" class="ge-branch" data-a="branch" data-v="${esc(t.id)}" aria-expanded="${open}"${disabled(!!q)}>
+        ${icon(open ? "chevron-down" : "chevron-right")} ${esc(t.name)} <small>${categories.length}</small></button>${rows}`;
+    }).join("");
+    return html || "<small>Aucune catégorie correspondante.</small>";
   }
   pool(b) {
-    const P = poolOf(b); const types = catTypes(); const tot = Object.values(P).reduce((s, l) => s + l.length, 0);
-    const lst = (key, label, hint) => { const ids = get(b, key) || []; return `<div class="ids"><div class="h"><b>${label}</b><em>${hint}</em><button data-a="addIds" data-p="${key}"><i class="fa-solid fa-magnifying-glass"></i> Choisir dans le Catalogue</button>${ids.length ? `<button data-a="clrIds" data-p="${key}" class="ghost" title="Tout retirer"><i class="fa-solid fa-trash"></i></button>` : ""}</div><div class="chips">${ids.length > 60 ? `<span class="none">60 sur ${ids.length} · sélection complète dans le Catalogue</span>` : ""}${ids.slice(0, 60).map(id => { const e = itemById(id); const p = e ? itemPic(e) : ""; return `<span class="chip" style="--rc:${rankColor(e?.rang)}">${p ? `<img src="${esc(p)}" alt="">` : ""}<b>${esc(e?.rang || "?")}</b>${esc(e?.n || id)}<i data-a="rmId" data-p="${key}" data-id="${esc(id)}" class="fa-solid fa-xmark"></i></span>`; }).join("") || '<span class="none">aucun</span>'}</div></div>`; };
-    return `<div class="counts">${rankList().slice().reverse().map(r => `<span style="--rc:${rankColor(r)}"><b>${r}</b>${(P[r] || []).length}</span>`).join("")}<span class="tot">${tot.toLocaleString("fr-FR")} lots</span></div>
-      <h4>Tirés du Catalogue</h4><p class="hint">Sans aucun filtre et sans objet ajouté à la main, toute la boutique est dans la bannière.</p>
-      <div class="fl"><span>Types</span><div class="checks">${types.map(t => `<label><input type="checkbox" data-arr="pool.types" value="${esc(t.id)}"${(b.pool.types || []).includes(t.id) ? " checked" : ""}>${esc(t.name)}</label>`).join("")}</div></div>
-      <div class="fl"><span>Rangs</span><div class="checks">${rankList().map(r => `<label style="--rc:${rankColor(r)}"><input type="checkbox" data-arr="pool.rangs" value="${r}"${(b.pool.rangs || []).includes(r) ? " checked" : ""}><b class="rk">${r}</b></label>`).join("")}</div></div>
-      ${this.catPicker(b)}
-      <div class="fl"><span>Mondes d'origine</span><div class="tchips">${catWorlds().map(w => `<a data-a="tog" data-p="pool.worlds" data-v="${esc(w.name)}" class="${this.arr(b, "pool.worlds").includes(w.name) ? "on" : ""}" style="--c:${esc(w.color || "#9fd2ff")}">${esc(w.name)}</a>`).join("") || '<em>aucun monde dans le Catalogue</em>'}</div><em>aucun = tous les mondes</em></div>
-      <div class="fl gm-blocks"><span><i class="fa-solid fa-cubes"></i> Blocs de la Boutique</span><div class="tchips">${shopBlocks().map(k => `<a data-a="tog" data-p="pool.blocks" data-v="${esc(k.id)}" class="${this.arr(b, "pool.blocks").includes(k.id) ? "on" : ""}" style="--c:#a46bff"><i class="fa-solid fa-cube"></i> ${esc(k.name)} <small>${k.ids.length}</small></a>`).join("") || '<em>aucun bloc dans la Boutique</em>'}</div><em>tout le contenu des blocs cochés entre dans la bannière (et la suit s'il change)</em></div>
-      ${lst("showcase", "Vitrine de la bannière", "objets du Catalogue montrés sur la page (6 au plus) et toujours dans la bannière")}${lst("featured", "À l'affiche", "objets « rate-up » : quand leur rang sort, ils ont plus de chances d'être choisis")}${lst("pool.include", "Ajoutés à la main", "toujours dans la bannière, sans être montrés")}${lst("pool.exclude", "Exclus", "jamais tirés")}
-      <div class="grid2">${this.f("Chance que l'objet du rang soit celui à l'affiche (%)", this.inp("featRate", "number", 'min="0" max="100"'))}${this.f("Garantie après un échec", this.inp("featGuarantee", "checkbox"))}</div>`;
+    const pool = this.poolFor(b);
+    const total = Object.values(pool).reduce((a, v) => a + v.length, 0);
+    const choices = arrayAt(b, "pool.cats");
+    const filters = ["types", "rangs", "worlds", "cats"].some(key => arrayAt(b, "pool." + key).length);
+    const source = filters ? "Les filtres se combinent entre eux." : b.pool.include?.length || b.pool.blocks?.length ?
+      "Sans filtre, seuls les blocs et les objets choisis entrent dans le tirage." : "Sans filtre, bloc ni ajout manuel, tous les objets de saison sont disponibles.";
+    const resolve = itemResolver();
+    const ids = (key, name, hint) => {
+      const list = arrayAt(b, key);
+      const chips = list.slice(0, 60).map(id => {
+        const e = resolve(id), pic = e && itemPic(e);
+        return `<button type="button" data-a="rmId" data-p="${key}" data-id="${esc(id)}" title="Retirer ${esc(e?.n || id)}">
+          ${pic ? `<img loading="lazy" src="${esc(pic)}" alt="">` : ""}
+          ${rank(e?.rang || "?")}${esc(e?.n || id)} ${icon("xmark")}</button>`;
+      }).join("");
+      return `<div class="ge-group">
+        <div class="ge-heading">${tagged(name + (list.length ? ` · ${list.length}` : ""), hint)}
+          <div class="ge-tools">${tool("addIds", "plus", "Choisir dans le Catalogue", `data-p="${key}"`)}
+            ${list.length ? tool("clrIds", "trash-can", "Tout retirer", `data-p="${key}"`) : ""}</div></div>
+        ${chips ? `<div class="ge-choices">${chips}</div>` : ""}
+        ${list.length > 60 ? "<small>60 objets affichés. Ouvre le Catalogue pour les voir tous.</small>" : ""}
+      </div>`;
+    };
+    return `<div class="ge-stack">
+      <div class="ge-totals"><b>${number(total)} lots</b>${rankList().slice().reverse().map(r =>
+        `<span>${rank(r)} ${number(pool[r]?.length)}</span>`).join("")}</div>
+      <div class="ge-split"><div class="ge-stack">
+        ${tagged("Filtres du Catalogue", source)}
+        <div class="ge-group"><b>Types</b>${this.choices("pool.types", catTypes().map(t => [t.id, esc(t.name)]), "Aucun type dans le Catalogue.")}</div>
+        <div class="ge-group"><b>Rangs</b>${this.choices("pool.rangs", rankList().map(r => [r, rank(r)]))}</div>
+        ${this.fold("cats", "Catégories", `
+          <div class="ge-tools"><input type="search" data-k="catQ" value="${esc(this.catQ || "")}" placeholder="Chercher une catégorie…">
+            ${tool("catClr", "trash-can", "Effacer le filtre", disabled(!choices.length))}</div>
+          <small>Choisir une catégorie ajoute aussi toutes ses sous-catégories.</small>
+          <div class="ge-choices">${choices.map(id => this.choice("pool.cats", id, `${esc(id.split("|").slice(-2).join(" › "))} ${icon("xmark")}`, true)).join("")}</div>
+          <div class="ge-tree">${this.folds.has("cats") ? this.tree(b) : ""}</div>
+        `, choices.length)}
+        ${this.fold("worlds", "Mondes d’origine", this.choices("pool.worlds", catWorlds().map(w => [w.name, esc(w.name)]), "Aucun monde dans le Catalogue."), arrayAt(b, "pool.worlds").length)}
+        ${this.fold("blocks", "Blocs de la Boutique", `<small>Les objets de ces blocs s’ajoutent aux lots et suivent les changements de la Boutique.</small>${this.choices("pool.blocks", shopBlocks().map(k => [k.id, `${esc(k.name)} · ${k.ids.length}`]), "Aucun bloc dans la Boutique.")}`, arrayAt(b, "pool.blocks").length)}
+      </div><div class="ge-stack">
+        ${ids("showcase", "Vitrine", "Inclus dans le tirage. Les six premiers sont visibles sur la bannière.")}
+        ${ids("featured", "À l’affiche", "Inclus avec une chance renforcée quand leur rang sort.")}
+        <div class="ge-pair">${this.numeric("Chance à l’affiche (%)", "featRate", 'min="0" max="100" step="any"')}${this.flag("Garantie après un échec", "featGuarantee")}</div>
+        ${ids("pool.include", "Ajouts manuels", "Inclus sans apparaître en vitrine.")}
+        ${ids("pool.exclude", "Exclusions", "Ces objets sont toujours retirés du tirage.")}
+      </div></div>
+    </div>`;
   }
-  arr(b, p) { const v = get(b, p); return Array.isArray(v) ? v : String(v || "").split(",").map(x => x.trim()).filter(Boolean); }
-  catPicker(b) {
-    const sel = new Set(this.arr(b, "pool.cats")); const types = new Set(b.pool.types || []); const q = (this.catQ || "").toLowerCase();
-    const tree = catTree().filter(t => !types.size || types.has(t.id));
-    const body = tree.map(t => { const cats = t.cats.filter(c => !q || c.name.toLowerCase().includes(q) || c.subs.some(x => x.toLowerCase().includes(q))); if (!cats.length) return ""; const nOn = cats.filter(c => sel.has(`${t.id}|${c.name}`) || c.subs.some(x => sel.has(`${t.id}|${c.name}|${x}`))).length; const open = q || (this.openT || new Set()).has(t.id);
-      return `<details data-t="${esc(t.id)}"${open ? " open" : ""}><summary style="--c:${esc(t.color || "#9fd2ff")}"><b>${esc(t.name)}</b><em>${cats.length} catégories${nOn ? ` · <span>${nOn} choisie(s)</span>` : ""}</em></summary><div class="ccats">${cats.map(c => { const k = `${t.id}|${c.name}`; const subsOn = c.subs.filter(x => sel.has(`${k}|${x}`)); const on = sel.has(k);
-        return `<div class="cc${on ? " on" : ""}${subsOn.length ? " part" : ""}"><a data-a="tog" data-p="pool.cats" data-v="${esc(k)}" class="cn">${esc(c.name)}</a>${c.subs.length ? `<div class="subs">${c.subs.filter(x => !q || x.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)).map(x => `<a data-a="tog" data-p="pool.cats" data-v="${esc(`${k}|${x}`)}" class="${sel.has(`${k}|${x}`) ? "on" : ""}">${esc(x)}</a>`).join("")}</div>` : ""}</div>`; }).join("")}</div></details>`; }).join("");
-    return `<div class="fl"><span>Catégories et sous-catégories</span><div class="cpick"><div class="cbar"><input type="search" data-k="catQ" value="${esc(this.catQ || "")}" placeholder="Filtrer les catégories…"><span>${sel.size} choisie(s)</span>${sel.size ? '<a data-a="catClr">tout retirer</a>' : ""}</div><div class="ctree">${body || '<em class="none">Aucune catégorie.</em>'}</div></div><em>une catégorie choisie = toutes ses sous-catégories ; aucune = toutes</em></div>`;
+
+
+  rates(b) {
+    return `<div class="ge-split"><div class="ge-stack">
+      ${tagged("Chances de tirage", "La chance réelle du premier tirage tient compte des lots disponibles. Le poids d’un rang vide passe au rang admissible le plus proche.")}
+      <div class="ge-rates">
+        <div><small>Rang</small><small>Poids</small><small>Lots</small><small>Chance réelle</small></div>
+        ${rankList().slice().reverse().map(r => `<div>
+          ${rank(r)}<input type="number" step="any" min="0" data-p="rates.${esc(r)}" value="${esc(b.rates[r] ?? 0)}" aria-label="Poids du rang ${esc(r)}">
+          <span>${number(this.poolFor(b)[r]?.length)}</span><b data-rate="${esc(r)}"></b>
+        </div>`).join("")}
+      </div>
+      <div class="ge-heading"><b class="ge-sum"></b>${btn("rNorm", "scale-balanced", "Ramener à 100 %")}</div>
+    </div><aside class="ge-stack">
+      ${tagged("Préréglages", "Ces choix remplacent les taux, la garantie de rang et le minimum sur dix tirages.")}
+      <div class="ge-presets">${Object.entries(RATE_PRESETS).map(([k, p]) =>
+        `<button type="button" data-a="preset" data-k="${esc(k)}"><b>${esc(p.name)}</b><small>${esc(p.hint)}</small></button>`).join("")}</div>
+      ${btn("rDef", "rotate-left", "Restaurer les taux par défaut")}
+    </aside></div>`;
   }
-  rates(b) { const sum = rankList().reduce((s, r) => s + (Number(b.rates[r]) || 0), 0);
-    return `<p class="hint">Chance de chaque rang à chaque tirage. Le total devrait faire 100 %.</p><div class="rates">${rankList().slice().reverse().map(r => `<label style="--rc:${rankColor(r)}"><b class="rk">${r}</b><input type="number" step="0.01" min="0" data-p="rates.${r}" value="${b.rates[r] ?? 0}"><span>%</span></label>`).join("")}</div>
-      <div class="sum ${Math.abs(sum - 100) < 0.001 ? "ok" : "ko"}">Total : ${sum.toLocaleString("fr-FR", { maximumFractionDigits: 3 })} %</div><div class="row"><button data-a="rDef"><i class="fa-solid fa-rotate-left"></i> Taux par défaut</button><button data-a="rNorm"><i class="fa-solid fa-scale-balanced"></i> Ramener à 100 %</button></div>
-      <h4>Préréglages de difficulté</h4><p class="hint">Remplacent les taux, la garantie (onglet Règles) et le minimum sur 10 tirages de cette bannière.</p><div class="presets">${Object.entries(RATE_PRESETS).map(([k, P]) => `<button data-a="preset" data-k="${k}"><b>${esc(P.name)}</b><small>${esc(P.hint)}</small></button>`).join("")}</div>`; }
+  syncRates() {
+    const b = this.b, summary = this.element?.querySelector(".ge-sum");
+    if (!b || !summary) return;
+    const rates = effectiveRates(b, {}, this.poolFor(b));
+    const sum = rankList().reduce((s, r) => s + Math.max(0, Number(b.rates[r]) || 0), 0);
+    summary.textContent = Object.values(rates).some(x => x > 0) ? `Total · ${number(sum)}` : "Aucun lot admissible";
+    summary.classList.toggle("warn", !Object.values(rates).some(x => x > 0));
+    this.element.querySelectorAll("[data-rate]").forEach(el => {
+      const rate = rates[el.dataset.rate] || 0;
+      el.textContent = rate > 0 && rate < .00001 ? "< 0,00001 %" : `${number(rate)} %`;
+      el.style.setProperty("--rate", rate + "%");
+    });
+  }
   cost(b) {
-    const db = catDB(); const sugg = [...Object.values(TICKETS), ...(db?.items || []).filter(e => /ticket|parchemin d'invocation|sceau d'invocation/i.test(`${e.n} ${e.cat || ""} ${e.sub || ""}`)).slice(0, 24)]; const refs = new Set((b.tickets || []).map(t => t.ref));
-    return `<div class="grid2">${this.f("Tirage ×1 (Gold)", this.inp("cost.x1", "number", 'min="0"'))}${this.f("Tirage ×10 (Gold)", this.inp("cost.x10", "number", 'min="0"'))}</div>
-      <h4>Tickets acceptés par cette bannière</h4><p class="hint">Chaque bannière a sa propre liste. Un ticket peut être un objet du Catalogue, un nom d'objet exact, ou un objet marqué <code>flags.${MOD}.ticket</code>. « Vaut » = nombre de tirages qu'un ticket paie.</p>
-      <div class="tix2">${(b.tickets || []).map((t, i) => { const e = itemById(t.ref); return `<div class="tk2" style="--rc:${rankColor(e?.rang)}"><div class="pic">${itemPic(e) ? `<img class="tkimg" src="${esc(itemPic(e))}" alt="">` : e ? `<i class="ico" style="--ico:url('${esc(catIconPath(e))}')"></i>` : '<i class="fa-solid fa-ticket"></i>'}</div><div class="in"><b>${esc(e?.n || t.ref || "Ticket sans nom")}</b><small>${e?.virtual ? "Orbis Astra · ticket du module" : e ? `${esc(e.cat || "")}${e.sub ? " › " + esc(e.sub) : ""} · ${esc(e.id)}` : t.ref ? "nom d'objet exact" : "à définir"}</small>${e ? "" : `<input type="text" data-p="tickets.${i}.ref" value="${esc(t.ref)}" placeholder="nom exact de l'objet">`}</div><div class="val"><span>Vaut</span><a data-a="tkVal" data-i="${i}" data-v="1" class="${Number(t.pulls) === 10 ? "" : "on"}">×1</a><a data-a="tkVal" data-i="${i}" data-v="10" class="${Number(t.pulls) === 10 ? "on" : ""}">×10</a></div><button data-a="tkDel" data-i="${i}" title="Retirer"><i class="fa-solid fa-trash"></i></button></div>`; }).join("") || '<p class="none">Aucun ticket : cette bannière se paie seulement en Gold.</p>'}</div>
-      <div class="row"><button data-a="tkAdd"><i class="fa-solid fa-magnifying-glass"></i> Choisir dans le Catalogue</button><button data-a="tkName"><i class="fa-solid fa-font"></i> Ajouter par nom</button></div>
-      ${sugg.length ? `<div class="fl" style="margin-top:12px"><span>Tickets d'Orbis Astra et du Catalogue</span><div class="tchips">${sugg.map(e => `<a data-a="tkSug" data-v="${esc(e.id)}" class="${refs.has(e.id) ? "on" : ""}" style="--c:${rankColor(e.rang)}">${esc(e.n)}</a>`).join("")}</div></div>` : ""}`;
+    const resolve = itemResolver(), tickets = b.tickets || [];
+    const refs = new Set(tickets.map(t => t.ref));
+    const suggested = [...Object.values(TICKETS)];
+    let count = 0;
+    for (const e of catDB()?.items || []) {
+      if (/ticket|parchemin d'invocation|sceau d'invocation/i.test(`${e.n} ${e.cat || ""} ${e.sub || ""}`)) {
+        suggested.push(e);
+        if (++count === 24) break;
+      }
+    }
+    const pic = e => {
+      const src = e && itemPic(e);
+      return src ? `<img src="${esc(src)}" loading="lazy" alt="">` : icon("ticket");
+    };
+    return `<div class="ge-split"><div class="ge-stack">
+      ${tagged("Prix en Gold")}
+      <div class="ge-pair">${this.numeric("Un tirage", "cost.x1", 'min="0"')}${this.numeric("Dix tirages", "cost.x10", 'min="0"')}</div>
+      ${tagged("Tickets acceptés", "Choisis le nombre de tirages que paie chaque ticket.")}
+      <div class="ge-tickets">${tickets.map((t, i) => {
+        const e = resolve(t.ref);
+        return `<div class="ge-ticket">${pic(e)}
+          <div>${e
+            ? `<b>${esc(e.n)}</b><small>${e.virtual ? "Orbis Astra" : esc(e.id)}</small>`
+            : `<input type="text" data-p="tickets.${i}.ref" value="${esc(t.ref)}" placeholder="Nom exact de l’objet">`}</div>
+          <div class="ge-choice">${[1, 10].map(v => `<button type="button" data-a="tkVal" data-i="${i}" data-v="${v}" ${pressed((Number(t.pulls) === 10 ? 10 : 1) === v)}>×${v}</button>`).join("")}</div>
+          ${tool("tkDel", "trash-can", "Retirer le ticket", `data-i="${i}"`)}
+        </div>`;
+      }).join("") || "<small>Aucun ticket accepté. Paiement en Gold uniquement.</small>"}</div>
+      <div class="ge-actions">${btn("tkAdd", "magnifying-glass", "Catalogue")}${btn("tkName", "plus", "Ajouter par nom")}</div>
+      <small>Un objet marqué <code>flags.${MOD}.ticket</code> peut également servir de ticket.</small>
+    </div>
+    <aside class="ge-stack">${tagged("Tickets suggérés", "Sélectionne un ticket pour l’ajouter ou le retirer de cette bannière.")}
+      <div class="ge-choices ge-suggest">${suggested.map(e =>
+        `<button type="button" data-a="tkSug" data-v="${esc(e.id)}" ${pressed(refs.has(e.id))}>${pic(e)}${esc(e.n)}</button>`).join("")}</div>
+    </aside></div>`;
   }
   rules(b) {
     const seasons = (catDB()?.seasons || []).map(s => s.name || s);
-    return `<div class="grid2">${this.f("Active", this.inp("on", "checkbox"))}${this.f("Type", `<select data-p="kind"><option value="standard"${b.kind === "standard" ? " selected" : ""}>Permanente</option><option value="limited"${b.kind === "limited" ? " selected" : ""}>Limitée</option></select>`)}
-      ${this.f("Début", `<input type="datetime-local" data-p="start" value="${esc(b.start)}">`, "", "vide = tout de suite")}${this.f("Fin", `<input type="datetime-local" data-p="end" value="${esc(b.end)}">`, "", "vide = sans fin (compte à rebours affiché sinon)")}<div class="fl c2 rerun"><span>Rerun</span><div class="row"><button data-a="rerun"><i class="fa-solid fa-rotate"></i> Rouvrir la bannière</button><em>${b.reruns ? `déjà rouverte ${b.reruns} fois` : "rouvre maintenant une bannière terminée, pour la durée choisie"}</em></div></div>
-      ${this.f("Événement", `<select data-p="season"><option value="">— toujours ouverte —</option>${seasons.map(s => `<option${s === b.season ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>`, "", "ouverte seulement pendant cet événement (réglé dans Manhwa Sheet : Menu › Réglages › Saison du monde)")}${this.f("Groupe de compteurs", this.inp("group"), "", "les bannières d'un même groupe partagent pitié et garanties (ex. limited)")}</div>
-      <h4>Garantie (pitié)</h4><div class="grid4">${this.f("Activée", this.inp("pity.on", "checkbox"))}${this.f("Rang garanti", `<select data-p="pity.rank"><option value=""${!b.pity.rank ? " selected" : ""}>${esc(rankList()[Math.max(0, rankList().length - 3)])} (par défaut)</option>${rankList().map(r => `<option${r === b.pity.rank ? " selected" : ""}>${r}</option>`).join("")}</select>`, "", "ce rang ou mieux est garanti")}${this.f("Pitié douce dès le tirage", this.inp("pity.soft", "number", 'min="1"'))}${this.f("+ % par tirage", this.inp("pity.step", "number", 'min="0" step="0.5"'))}${this.f("Garantie au tirage", this.inp("pity.hard", "number", 'min="1"'))}</div><p class="hint">Concerne les objets du rang garanti (${esc(pityRank(b))}) et au-dessus. Le compteur repart à zéro dès qu'un tel objet sort.</p>
-      <h4>Minimum garanti sur 10 tirages</h4><div class="grid2">${this.f("Activé", this.inp("g10.on", "checkbox"))}${this.f("Rang minimum", `<select data-p="g10.min">${rankList().map(r => `<option${r === b.g10.min ? " selected" : ""}>${r}</option>`).join("")}</select>`)}</div>
-      <h4>Doublons et annonces</h4><div class="grid2">${this.f("Objet déjà possédé", `<select data-p="dup"><option value="fragments"${b.dup !== "stack" ? " selected" : ""}>Converti en fragments</option><option value="stack"${b.dup === "stack" ? " selected" : ""}>Ajouté à la pile (consommables)</option></select>`)}${this.f("Grande annonce au centre pour les objets très rares", this.inp("announce", "checkbox"))}</div>`;
+    if (b.season && !seasons.includes(b.season)) seasons.push(b.season);
+    const ranks = rankList().map(r => [r, r]);
+    return `<div class="ge-split"><div class="ge-stack">
+      <div class="ge-heading">${tagged("Disponibilité")}${this.flag("Active", "on")}</div>
+      ${label("Type", `<select data-p="kind">${options([["standard","Permanente"], ["limited","Limitée"]], b.kind)}</select>`)}
+      <div class="ge-pair">${[["start", "Début", "Vide pour commencer maintenant."], ["end", "Fin", "Vide pour laisser ouvert."]].map(([key, title, hint]) =>
+        label(title, `<input type="datetime-local" data-p="${key}" value="${esc(b[key])}">`, hint)).join("")}</div>
+      ${label("Événement", `<select data-p="season">${options([["", "Aucun"], ...seasons.map(s => [s,s])], b.season)}</select>`, "Si choisi, la bannière suit la saison du monde dans Manhwa Sheet.")}
+      <div class="ge-actions">${btn("rerun", "rotate", "Rouvrir la bannière")}<small>${b.reruns ? `Rouverte ${number(b.reruns)} fois` : "Choisis une nouvelle durée."}</small></div>
+      ${tagged("Doublons et annonces")}
+      ${label("Objet déjà possédé", `<select data-p="dup">${options([["fragments", "Convertir en fragments"], ["stack", "Ajouter à la pile"]], b.dup)}</select>`)}
+      ${this.flag("Grande annonce pour les objets très rares", "announce")}
+    </div><div class="ge-stack">
+      ${tagged("Compteurs")}
+      ${this.text("Groupe partagé", "group", "Ex. limited", "Les bannières du même groupe partagent leurs compteurs et garanties.")}
+      ${this.flag("Garantie de rang", "pity.on", "Le compteur repart à zéro dès qu’un lot atteint le rang indiqué.")}
+      <div class="ge-pair">
+        ${label("Rang ou mieux", `<select data-p="pity.rank">${options([["", `${ranks[Math.max(0, ranks.length - 3)][0]} par défaut`], ...ranks], b.pity.rank)}</select>`)}
+        ${this.numeric("Garanti au tirage", "pity.hard", 'min="1"')}
+        ${this.numeric("Bonus dès le tirage", "pity.soft", 'min="1"')}
+        ${this.numeric("Bonus par tirage (%)", "pity.step", 'min="0" step="any"')}
+      </div>
+      <div class="ge-pair">${this.flag("Minimum sur 10 tirages", "g10.on")}
+        ${label("Rang minimum", `<select data-p="g10.min">${options(ranks, b.g10.min)}</select>`)}</div>
+    </div></div>`;
   }
-  /* ── Univers : galaxies (ciel) et planètes, enregistré tout de suite ── */
+
   univ() {
-    const u = this.uni ||= foundry.utils.deepClone(universe()); const sel = u.planets.find(x => x.id === this.pvSel) || u.planets[0]; this.pvSel = sel?.id;
-    const col = (k, i, f, label) => `<label class="uc"><input type="color" data-u="${k}.${i}.${f}" value="${esc(u[k === "g" ? "galaxies" : "planets"][i][f] || "#000000")}"><span>${label}</span></label>`;
-    const gal = u.galaxies.map((g, i) => `<div class="ucard" style="--a:${esc(g.a)};--b:${esc(g.b)};--c:${esc(g.c)}"><div class="uh"><i class="sw"></i><input type="text" data-u="g.${i}.name" value="${esc(g.name)}"><select data-u="g.${i}.preset" title="Modèle">${Object.entries(GALAXY_PRESETS).map(([k, x]) => `<option value="${k}"${g.preset === k ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select><button data-a="uDel" data-k="g" data-i="${i}" title="Supprimer"><i class="fa-solid fa-trash"></i></button></div>
-      <div class="ucols">${col("g", i, "a", "Nébuleuse 1")}${col("g", i, "b", "Nébuleuse 2")}${col("g", i, "c", "Cœur")}${col("g", i, "band", "Voie lactée")}${col("g", i, "metal", "Bords métalliques")}<label class="ur"><span>Étoiles</span><input type="range" min="0" max="2" step="0.05" data-u="g.${i}.stars" value="${Number(g.stars ?? 1)}"></label></div>
-      <small class="un">${u.planets.filter(p => p.galaxy === g.id).map(p => esc(p.name)).join(" · ") || "aucune planète"}</small></div>`).join("");
-    const pl = u.planets.map((p, i) => `<div class="ucard pl${p.id === sel?.id ? " on" : ""}" style="--c1:${esc(p.c1)};--c2:${esc(p.c2)};--atm:${esc(p.atm)}"><div class="uh"><i class="ball" data-a="uPv" data-id="${esc(p.id)}" title="Aperçu"></i><input type="text" data-u="p.${i}.name" value="${esc(p.name)}"><select data-u="p.${i}.galaxy" title="Galaxie">${u.galaxies.map(g => `<option value="${esc(g.id)}"${p.galaxy === g.id ? " selected" : ""}>${esc(g.name)}</option>`).join("")}</select><select data-u="p.${i}.preset" title="Type">${Object.entries(PLANET_PRESETS).map(([k, x]) => `<option value="${k}"${p.preset === k ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select><button data-a="uPv" data-id="${esc(p.id)}" title="Aperçu"><i class="fa-solid fa-eye"></i></button><button data-a="uDel" data-k="p" data-i="${i}" title="Supprimer"><i class="fa-solid fa-trash"></i></button></div>
-      <div class="ucols">${col("p", i, "c1", "Couleur 1")}${col("p", i, "c2", "Couleur 2")}${col("p", i, "c3", "Couleur 3")}${col("p", i, "atm", "Atmosphère")}<label class="uk"><input type="checkbox" data-u="p.${i}.ring"${p.ring ? " checked" : ""}> Anneau</label>${col("p", i, "ringColor", "Anneau")}<label class="uk"><input type="checkbox" data-u="p.${i}.moon"${p.moon ? " checked" : ""}> Lune</label>
-        <label class="ur"><span>Nuages</span><input type="range" min="0" max="1" step="0.05" data-u="p.${i}.clouds" value="${Number(p.clouds) || 0}"></label><label class="ur"><span>Taille</span><input type="range" min="0.5" max="1.8" step="0.05" data-u="p.${i}.size" value="${Number(p.size) || 1}"></label></div>
-      <div class="row uimg"><input type="text" data-u="p.${i}.img" value="${esc(p.img || "")}" placeholder="Image de la planète (carte plate 2:1, facultative)"><button data-a="uImg" data-i="${i}" title="Parcourir"><i class="fa-solid fa-folder-open"></i></button></div></div>`).join("");
-    return `<p class="hint">Chaque bannière choisit une planète (onglet Apparence › Voyage) ; le ciel est celui de la galaxie de la planète. Deux planètes d'une même galaxie partagent le même ciel. Enregistré tout de suite.</p>
-      <div class="ge-univ"><div class="upv"><canvas class="ge-pv big" data-pv="univ"></canvas><b>${esc(sel?.name || "")}</b><small>${esc(galaxyOf(sel, u)?.name || "")}</small></div>
-      <div class="ucolm"><h4><i class="fa-solid fa-hurricane"></i> Galaxies <button data-a="uAdd" data-k="g"><i class="fa-solid fa-plus"></i> Galaxie</button></h4>${gal}
-      <h4><i class="fa-solid fa-earth-europe"></i> Planètes <button data-a="uAdd" data-k="p"><i class="fa-solid fa-plus"></i> Planète</button><button data-a="uReset" class="ghost"><i class="fa-solid fa-rotate-left"></i> Univers d'origine</button></h4>${pl}</div></div>`;
+    const u = this.uni ||= clone(universe());
+    const p = u.planets.find(x => x.id === this.pvSel) || planetById(this.b?.planet, u) || u.planets[0];
+    const g = u.galaxies.find(x => x.id === this.galSel) || galaxyOf(p, u) || u.galaxies[0];
+    this.pvSel = p.id;
+    this.galSel = g.id;
+    const i = u.planets.indexOf(p), j = u.galaxies.indexOf(g);
+    const picker = (k, index, list, selected, title) => `<div class="ge-tools">
+      <select aria-label="${title}" data-k="${k === "p" ? "planetPicker" : "galaxyPicker"}">${options(list.map(x => [x.id,x.name]), selected)}</select>
+      ${tool("uAdd", "plus", "Ajouter une " + title, `data-k="${k}"`)}
+      ${tool("uDel", "trash-can", "Supprimer cette " + title, `data-k="${k}" data-i="${index}"${disabled(list.length < 2)}`)}
+    </div>`;
+    const field = (k, key, title, type = "color", attrs = "") => {
+      const src = k === "p" ? p : g;
+      return label(title, `<input type="${type}" data-u="${k}.${k === "p" ? i : j}.${key}" value="${esc(src[key] ?? "")}" ${attrs}>`);
+    };
+    return `<div class="ge-split"><div class="ge-stack">
+      ${tagged("Planètes", "Dans le voyage classique, la planète utilise le ciel de sa galaxie.")}
+      ${picker("p", i, u.planets, p.id, "planète")}
+      <div class="ge-pair">
+        ${field("p", "name", "Nom", "text")}
+        ${label("Galaxie associée", `<select data-u="p.${i}.galaxy">${options(u.galaxies.map(x => [x.id,x.name]), p.galaxy)}</select>`)}
+      </div>
+      ${label("Modèle de planète", `<select data-u="p.${i}.preset">${options(Object.entries(PLANET_PRESETS).map(([k,x]) => [k,x.label]), p.preset)}</select>`)}
+      <div class="ge-trio">${["c1", "c2", "c3"].map((key,n) => field("p", key, `Couleur ${n+1}`)).join("")}
+        ${field("p", "atm", "Atmosphère")}
+        ${field("p", "clouds", "Nuages", "range", 'min="0" max="1" step=".05"')}
+        ${field("p", "size", "Taille", "range", 'min=".5" max="1.8" step=".05"')}
+        ${toggle("Lune", `data-u="p.${i}.moon"`, p.moon)}
+        ${toggle("Anneau", `data-u="p.${i}.ring"`, p.ring)}
+        ${field("p", "ringColor", "Teinte")}
+      </div>
+      <div class="ge-file">${field("p", "img", "Carte de surface", "text", 'placeholder="Image 2:1, facultative"')}
+        ${tool("uImg", "folder-open", "Choisir la carte", `data-i="${i}"`)}</div>
+      ${this.view3d(true, false)}
+    </div><div class="ge-stack">
+      ${tagged("Galaxies", "Modifier une galaxie change toutes les planètes associées.")}
+      ${picker("g", j, u.galaxies, g.id, "galaxie")}
+      <div class="ge-pair">${field("g", "name", "Nom", "text")}
+        ${label("Modèle de ciel", `<select data-u="g.${j}.preset">${options(Object.entries(GALAXY_PRESETS).map(([k,x]) => [k,x.name]), g.preset)}</select>`)}
+      </div>
+      <div class="ge-trio">
+        ${[["a","Nébuleuse 1"],["b","Nébuleuse 2"],["c","Cœur"],["band","Voie lactée"],["metal","Métal"]].map(([key,name]) => field("g",key,name)).join("")}
+        ${field("g", "stars", "Étoiles", "range", 'min="0" max="2" step=".05"')}
+      </div>
+      <small>${u.planets.filter(x => x.galaxy === g.id).map(x => esc(x.name)).join(" · ") || "Aucune planète associée"}</small>
+      ${btn("uReset", "rotate-left", "Rétablir l’univers d’origine")}
+    </div></div>`;
   }
-  async saveUni(render = false) { clearTimeout(this._uT); this._uT = setTimeout(async () => { await game.settings.set(MOD, "universe", this.uni); }, 300); this.pvUpdate(); if (render) { this._keepScroll = true; this.render(); } }
+  saveUni(render = false) {
+    clearTimeout(this._uT);
+    this._uT = setTimeout(() => this.flushUni(), 350);
+    this.pvUpdate();
+    if (render) return this.render();
+  }
+  async flushUni() {
+    if (!this._uT) return this.settingsQueue;
+    clearTimeout(this._uT);
+    this._uT = null;
+    return this.write("universe", clone(this.uni));
+  }
   pvLook() { if (this.tab === "univ") { const u = this.uni || universe(); const p = u.planets.find(x => x.id === this.pvSel) || u.planets[0]; return { planet: p, galaxy: galaxyOf(p, u) }; } return lookFor(this.b); }
   stopPreviews() {
     this.previewOn = false;
@@ -171,124 +606,410 @@ export class EditorApp extends ApplicationV2 {
     }
   }
   pvUpdate() { this.pv?.set(this.pvLook()); this.tv?.set(this.tvSkin()); }
-  /** habillage à montrer dans l'aperçu du train : celui de la bannière (onglet Apparence) ou celui du formulaire (Réglages) */
+  /** habillage à montrer dans l'aperçu du train : celui de la bannière (onglet Voyage) ou celui du formulaire (Réglages) */
   tvSkin(form = null) { if (this.tab === "gen") { const c = { ...tramColors(), ...(form || {}) }; const base = lookFor(null).skin; return c.mode === "custom" ? { ...(base || {}), hull: c.hull, hullK: Number(c.hullK) || 0, trim: c.trim, lights: c.lights, glass: c.glass, frost: Number(c.frost) || 0 } : base; } return lookFor(this.b).skin; }
+
+  users() {
+    if (game.modules.get(CAT)?.active) return btn("cuOpen", "store", "Gérer l’accès dans la Boutique");
+    const { all = true, ids = [] } = setting("catalogueUsers") || {};
+    const picker = globalThis.MANHWA?.pickers;
+    const users = picker ? `<div data-cupick>${picker.field({
+      mode: "user", name: "cuser", multi: true, selected: ids, placeholder: "Pseudo ou personnage…"
+    })}</div>` : game.users.filter(u => !u.isGM).map(u =>
+      toggle(esc(u.name), `data-cu="${esc(u.id)}"${disabled(all)}`, ids.includes(u.id))).join("");
+    return `<b>Accès au Catalogue</b><div class="ge-actions">
+      <label><input type="radio" name="cuMode" data-cum="all"${checked(all)}> Tous les joueurs</label>
+      <label><input type="radio" name="cuMode" data-cum="list"${checked(!all)}> Sélection</label>
+    </div>${users}<small>Le MJ voit toujours le Catalogue.</small>`;
+  }
   gen() {
-    const fv = setting("fragValues") || {}; const fn = setting("fragNames") || {};
-    return `<p class="hint">Réglages communs à toutes les bannières (enregistrés tout de suite).</p>
-      <h4>Fichiers (sons et vidéos)</h4><div class="grid2">${this.f("Dossier du pack d'assets", `<div class="row"><input type="text" data-g="assetPath" value="${esc(setting("assetPath"))}"><button data-a="pickDir"><i class="fa-solid fa-folder-open"></i></button><button data-a="check"><i class="fa-solid fa-stethoscope"></i> Vérifier</button></div>`, "c2", "Dossier de ta bibliothèque (Forge : Assets Library) qui contient snd/ et vid/.")}</div><div class="chk"></div>
-      <h4>Fragments</h4><div class="grid2">${this.f("Nom des fragments des rangs bas", `<input type="text" data-gn="stellar" value="${esc(fn.stellar || fragName("stellar"))}">`)}${this.f("Nom des fragments des rangs élevés", `<input type="text" data-gn="astral" value="${esc(fn.astral || fragName("astral"))}">`)}</div>
-      <div class="fv">${rankList().map(r => { const v = fv[r] || DEFAULT_FRAG[r] || ["stellar", 1]; return `<label style="--rc:${rankColor(r)}"><b class="rk">${r}</b><input type="number" min="0" data-fv="${r}" value="${v[1]}"><select data-fc="${r}"><option value="stellar"${v[0] === "stellar" ? " selected" : ""}>${esc(fragName("stellar"))}</option><option value="astral"${v[0] === "astral" ? " selected" : ""}>${esc(fragName("astral"))}</option></select></label>`; }).join("")}</div>
-      <h4>Annonces</h4><div class="grid2">${this.f("Seuil de la grande annonce (taux en %)", `<input type="number" step="0.01" min="0" data-g="announceRate" value="${setting("announceRate")}">`, "", "un objet dont le rang a un taux inférieur ou égal déclenche l'annonce (module Notifications)")}${this.f("Message dans le chat à chaque synthèse", `<input type="checkbox" data-g="chat"${setting("chat") ? " checked" : ""}>`)}</div>
-      <h4>Climax des musiques de révélation</h4><p class="hint">Seconde du fichier son où tombe le climax de chaque musique : la carte se retourne exactement à ce moment-là. Ajuste à l'oreille avec le bouton Animations de la page.</p>
-      <div class="grid3">${["S", "SS", "SSS"].map(t => this.f(`Rang ${t}`, `<input type="number" step="0.01" min="0" max="12" data-cl="${t}" value="${climaxOf(t)}">`, "", `par défaut ${DEFAULT_CLIMAX[t]} s`)).join("")}</div>
-      <h4>Habillage du train</h4><div class="grid2">${this.f("Habillage par défaut", `<select data-g="trainSkin">${skinChoices().map(([k, n]) => `<option value="${esc(k)}"${(setting("trainSkin") || "auto") === k ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`, "c2", "Automatique : suit la saison et l'événement réglés dans Manhwa Sheet (Menu › Réglages › Saison du monde). Une bannière peut imposer le sien.")}</div>
-      ${(() => { const tc = tramColors(); const cust = tc.mode === "custom"; const col = (k, lbl) => this.f(lbl, `<input type="color" data-tc="${k}" value="${esc(tc[k])}"${cust ? "" : " disabled"}>`); return `
-      <h4>Couleurs du tram</h4><div class="grid2">${this.f("Couleurs", `<select data-tc="mode"><option value="skin"${cust ? "" : " selected"}>Celles de l'habillage (saison, événement)</option><option value="custom"${cust ? " selected" : ""}>Personnalisées</option></select>`, "c2", "Personnalisées : les couleurs ci-dessous remplacent celles de l'habillage ; la neige, les pétales… de la saison restent.")}
-      ${col("hull", "Carrosserie")}${this.f("Intensité de la teinte", `<input type="range" min="0" max="100" step="5" data-tc="hullK" value="${Math.round((Number(tc.hullK) || 0) * 100)}"${cust ? "" : " disabled"}>`, "", "0 % = blanc d'origine, 100 % = couleur pleine")}
-      ${col("trim", "Liserés")}${col("lights", "Phares et intérieur")}${col("glass", "Vitres")}${this.f("Givre", `<input type="range" min="0" max="100" step="5" data-tc="frost" value="${Math.round((Number(tc.frost) || 0) * 100)}"${cust ? "" : " disabled"}>`)}
-      <div class="c2 row"><button data-a="tcReset"><i class="fa-solid fa-rotate-left"></i> Couleurs par défaut</button></div></div>
-      <div class="ge-tvwrap"><canvas class="ge-tv" data-tv="gen"></canvas><small>Aperçu du tram (image fixe, mise à jour à chaque réglage)</small></div>`; })()}
-      <h4>Menu de la fiche Manhwa</h4><div class="grid2">${this.f("Icônes du pack dans le Menu", `<input type="checkbox" data-g="menuIcons"${setting("menuIcons") ? " checked" : ""}>`, "", "Appel des Étoiles, Boutique stellaire, Catalogue, Annonces, Courrier, Amis, Messagerie, Groupe, Quêtes")}</div>
-      ${game.modules.get("last-horizon-catalogue")?.active ? `<p class="hint"><i class="fa-solid fa-store"></i> Qui voit l'onglet « Catalogue » du Menu : réglé dans <a data-a="cuOpen" class="lnk">Gestion de la Boutique › Événement &amp; options</a>.</p>` : ""}
-            ${game.modules.get("last-horizon-catalogue")?.active ? "" : this.f("Onglet Catalogue visible pour", `<div class="cu">${(() => { const C = setting("catalogueUsers") || {}; const all = C.all !== false; const L = C.ids || []; return `<label><input type="radio" name="cuMode" data-cum="all"${all ? " checked" : ""}> Tous les joueurs</label><label><input type="radio" name="cuMode" data-cum="list"${all ? "" : " checked"}> Seulement :</label>${globalThis.MANHWA?.pickers ? `<div class="cu-pick${all ? " off" : ""}" data-cupick>${globalThis.MANHWA.pickers.field({ mode: "user", name: "cuser", multi: true, selected: L, placeholder: "Pseudo d'un joueur ou nom de son personnage…" })}</div>` : game.users.filter(u => !u.isGM).map(u => `<label class="u"><input type="checkbox" data-cu="${u.id}"${all || L.includes(u.id) ? " checked" : ""}${all ? " disabled" : ""}> ${esc(u.name)}</label>`).join("")}`; })()}</div>`, "c2", "Le MJ le voit toujours. Tu peux aussi le désactiver pour tout le monde dans les réglages du Menu.")}`;
+    const fv = setting("fragValues") || {}, names = setting("fragNames") || {};
+    const tc = tramColors(), custom = tc.mode === "custom";
+    return `<div class="ge-split"><div class="ge-stack">
+      ${tagged("Train")}
+      ${label("Habillage par défaut", `<select data-g="trainSkin">${options(skinChoices(), setting("trainSkin") || "auto")}</select>`, "Le mode automatique suit la saison du monde dans Manhwa Sheet.")}
+      ${label("Couleurs", `<select data-tc="mode">${options([["skin","Selon l’habillage"],["custom","Personnalisées"]], custom ? "custom" : "skin")}</select>`)}
+      ${custom ? `<div class="ge-trio">${[["hull","Carrosserie"],["trim","Liserés"],["glass","Vitres"],["lights","Éclairage"]].map(([key,title]) =>
+        label(title, `<input type="color" data-tc="${key}" value="${esc(tc[key])}">`)).join("")}
+        ${[["hullK","Intensité"],["frost","Givre"]].map(([key,title]) =>
+          label(title, `<input type="range" min="0" max="100" step="5" data-tc="${key}" value="${Math.round((Number(tc[key]) || 0) * 100)}">`)).join("")}
+        </div>${btn("tcReset", "rotate-left", "Couleurs par défaut")}` : ""}
+      ${this.view3d(false, true)}
+      ${tagged("Pack classique", "Dossier facultatif de la bibliothèque Forge contenant les répertoires snd/ et vid/.")}
+      <div class="ge-tools"><input type="text" data-g="assetPath" aria-label="Dossier du pack" value="${esc(setting("assetPath"))}">
+        ${tool("pickDir", "folder-open", "Choisir un dossier")}${btn("check", "stethoscope", "Vérifier")}</div>
+      <div class="ge-check" role="status"></div>
+      ${this.fold("sound", "Synchronisation musicale", `<small>Seconde de la musique où la carte se retourne.</small>
+        <div class="ge-trio">${["S", "SS", "SSS"].map(t =>
+          label(`Rang ${t}`, `<input type="number" step=".01" min="0" max="12" data-cl="${t}" value="${climaxOf(t)}">`, `Par défaut ${DEFAULT_CLIMAX[t]} s`)).join("")}</div>`)}
+    </div><div class="ge-stack">
+      ${tagged("Annonces")}
+      ${label("Seuil de grande annonce (%)", `<input type="number" step=".01" min="0" data-g="announceRate" value="${esc(setting("announceRate"))}">`, "Notifications annonce les rangs dont le taux est inférieur ou égal au seuil.")}
+      ${toggle("Afficher chaque synthèse dans le chat", 'data-g="chat"', setting("chat"))}
+      ${this.fold("fragments", "Fragments", `<div class="ge-pair">${[["stellar", "Rangs bas"], ["astral", "Rangs élevés"]].map(([key, title]) =>
+        label(title, `<input type="text" data-gn="${key}" value="${esc(names[key] || fragName(key))}">`)).join("")}</div>
+        <div class="ge-frags">${rankList().map(r => {
+          const [name, amount] = fv[r] || DEFAULT_FRAG[r] || ["stellar", 1];
+          return `<div>${rank(r)}<input type="number" min="0" data-fv="${esc(r)}" value="${esc(amount)}" aria-label="Quantité ${esc(r)}">
+            <select data-fc="${esc(r)}" aria-label="Fragment ${esc(r)}">${options([["stellar",fragName("stellar")],["astral",fragName("astral")]], name)}</select></div>`;
+        }).join("")}</div>`)}
+      ${this.fold("menu", "Menu de la fiche Manhwa", `
+        ${toggle("Utiliser les icônes du pack", 'data-g="menuIcons"', setting("menuIcons"))}
+        ${this.users()}`)}
+    </div></div>`;
   }
+
   _replaceHTML(html, c) {
-    const body0 = c.querySelector(".ge-body"); const same = this._lastTab === this.tab && this._lastB === this.sel; if (body0 && (this._keepScroll || same)) this._scroll = body0.scrollTop;   /* 1.22 : on reste au même endroit tant que l'onglet ne change pas */
-    c.innerHTML = html; const body = c.querySelector(".ge-body"); if (body && (this._keepScroll || same)) body.scrollTop = this._scroll || 0; this._keepScroll = false; this._lastTab = this.tab; this._lastB = this.sel;
-    c.querySelectorAll("details[data-t]").forEach(d => d.addEventListener("toggle", () => { (this.openT ||= new Set())[d.open ? "add" : "delete"](d.dataset.t); }));
-    const cq = c.querySelector('[data-k="catQ"]'); if (cq) cq.addEventListener("input", foundry.utils.debounce(() => { this.catQ = cq.value; this._keepScroll = true; this.render().then(() => { const n = this.element.querySelector('[data-k="catQ"]'); n?.focus(); n?.setSelectionRange(n.value.length, n.value.length); }); }, 250));
+    const same = this._lastTab === this.tab && this._lastB === this.sel;
+    const scroll = same && c.querySelector(".ge-body")?.scrollTop;
+    const list = c.querySelector(".ge-banners")?.scrollTop;
+    const tree = c.querySelector(".ge-tree")?.scrollTop;
+    const tabs = c.querySelector(".ge-tabs")?.scrollLeft;
     this._ro?.disconnect();
-    this.bindStage(c);
-    const previews = c.querySelectorAll("canvas.ge-pv, canvas.ge-tv");
     this.stopPreviews();
-    if (previews.length) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "ge-preview-button";
-      button.textContent = "Afficher l’aperçu 3D";
-      const host = c.querySelector(".ge-pvs, .ge-tvwrap, .upv") || previews[0];
-      if (host.matches(".upv")) host.prepend(button); else host.before(button);
-      previews.forEach(node => node.hidden = true);
-      button.onclick = async () => {
-        if (this.previewOn) {
-          this.stopPreviews();
-          previews.forEach(node => node.hidden = true);
-          button.textContent = "Afficher l’aperçu 3D";
-          return;
-        }
-        this.previewOn = true;
-        button.textContent = "Masquer l’aperçu 3D";
-        previews.forEach(node => node.hidden = false);
-        try { await this.pvMount(c); } catch (e) { console.warn(MOD, e); ui.notifications.warn("Aperçu 3D indisponible."); }
-      };
-    }
-    c.querySelectorAll("[data-u]").forEach(el => el.addEventListener(el.type === "color" || el.type === "range" || el.type === "text" ? "input" : "change", () => {
-      const [k, i, f] = el.dataset.u.split("."); const L = this.uni[k === "g" ? "galaxies" : "planets"]; const o = L[Number(i)]; if (!o) return; let v = el.type === "checkbox" ? el.checked : el.type === "range" ? Number(el.value) : el.value;
-      if (f === "preset") { const P = k === "g" ? GALAXY_PRESETS[v] : PLANET_PRESETS[v]; if (P) { const { label, name, ...rest } = P; Object.assign(o, rest); } o.preset = v; return this.saveUni(true); }
-      o[f] = v; if (el.type === "text" && f === "name") { clearTimeout(this._uT); this._uT = setTimeout(() => game.settings.set(MOD, "universe", this.uni), 600); return; } this.saveUni(f === "galaxy"); }));
-    c.querySelectorAll("[data-a]").forEach(el => el.addEventListener("click", ev => { ev.stopPropagation(); this.act(el.dataset.a, el); }));
-    c.querySelectorAll("[data-p]").forEach(el => { const live = this.tab === "look" && (el.type === "text" || el.type === "range" || el.type === "color" || el.tagName === "TEXTAREA"); el.addEventListener(live ? "input" : "change", () => { let v = el.type === "checkbox" ? el.checked : el.value; if (el.type === "number" || el.type === "range") v = Number(v); if (el.dataset.p.endsWith(".pulls")) v = Number(v); foundry.utils.setProperty(this.b, el.dataset.p, v); if (el.dataset.p === "planet" || el.dataset.p === "skin") { this.pvUpdate(); return this.touch(false); } this.touch(this.tab === "look"); }); });
-    c.querySelectorAll("[data-arr]").forEach(el => el.addEventListener("change", () => { const p = el.dataset.arr; const s = new Set(get(this.b, p) || []); el.checked ? s.add(el.value) : s.delete(el.value); foundry.utils.setProperty(this.b, p, [...s]); this.touch(); }));
-    c.querySelectorAll("[data-cl]").forEach(el => el.addEventListener("change", async () => { const v = { ...(setting("climax") || {}) }; v[el.dataset.cl] = Math.max(0, Number(el.value) || 0); await game.settings.set(MOD, "climax", v); ui.notifications.info("Climax enregistré."); }));
-    globalThis.MANHWA?.pickers?.bind(c); c.querySelector("[data-cupick] .ms-rsel")?.addEventListener("change", () => saveCu()); c.querySelector("[data-cupick] .ms-rin")?.addEventListener("focus", () => { const r = c.querySelector('[data-cum="list"]'); if (r && !r.checked) { r.checked = true; c.querySelector("[data-cupick]")?.classList.remove("off"); } });
-    const saveCu = async () => { const mode = c.querySelector("[data-cum]:checked")?.dataset.cum; const ids = [...c.querySelectorAll("[data-cu]:checked")].map(x => x.dataset.cu).concat([...c.querySelectorAll('[data-cupick] input[name="cuser"]')].map(x => x.value)); await game.settings.set(MOD, "catalogueUsers", { all: mode === "all", ids }); this._keepScroll = true; this.render(); };
-    c.querySelectorAll("[data-cum], [data-cu]").forEach(el => el.addEventListener("change", saveCu));
-    c.querySelectorAll("[data-g]").forEach(el => el.addEventListener("change", async () => { const k = el.dataset.g; await game.settings.set(MOD, k, el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value); ui.notifications.info("Réglage enregistré."); }));
-    c.querySelectorAll("[data-tc]").forEach(el => el.addEventListener("input", () => { clearTimeout(this._tvT); this._tvT = setTimeout(() => { const f = {}; c.querySelectorAll("[data-tc]").forEach(x => { f[x.dataset.tc] = x.type === "range" ? Number(x.value) / 100 : x.value; }); this.tv?.set(this.tvSkin(f)); }, 60); }));
-    c.querySelectorAll("[data-tc]").forEach(el => el.addEventListener("change", async () => { const k = el.dataset.tc, v = { ...tramColors() }; v[k] = el.type === "range" ? Number(el.value) / 100 : el.value; await game.settings.set(MOD, "tramColors", v); if (k === "mode") { this._keepScroll = true; this.render(); } else ui.notifications.info("Couleurs du tram enregistrées (visibles à la prochaine synthèse)."); }));
-    c.querySelectorAll("[data-gn]").forEach(el => el.addEventListener("change", async () => { const n = foundry.utils.deepClone(setting("fragNames") || {}); n[el.dataset.gn] = el.value; await game.settings.set(MOD, "fragNames", n); this.render(); }));
-    c.querySelectorAll("[data-fv],[data-fc]").forEach(el => el.addEventListener("change", async () => { const r = el.dataset.fv || el.dataset.fc; const t = foundry.utils.deepClone(setting("fragValues") || {}); const cur = t[r] || DEFAULT_FRAG[r]; t[r] = el.dataset.fv ? [cur[0], Number(el.value) || 0] : [el.value, cur[1]]; await game.settings.set(MOD, "fragValues", t); }));
+    clearTimeout(this._rpT);
+    clearTimeout(this._catT);
+    clearTimeout(this._tvT);
+    this._check?.abort();
+    c.innerHTML = html;
+    const root = c.querySelector(".ge");
+    bindSounds(this.element);
+    this.syncStatus();
+    if (this.tab === "rates") this.syncRates();
+    if (this.tab === "look") this.bindStage(root);
+    if (this.tab === "gen") this.bindPicker(root);
+    root.addEventListener("toggle", event => {
+      const details = event.target;
+      if (!details.dataset.fold || !details.isConnected) return;
+      this.folds[details.open ? "add" : "delete"](details.dataset.fold);
+      if (details.open && details.dataset.fold === "cats" && !details.querySelector(".ge-tree").childElementCount)
+        this.updateTree();
+    }, true);
+    root.addEventListener("click", ev => {
+      const el = ev.target.closest("button[data-a]");
+      if (!el || el.disabled || !root.contains(el)) return;
+      ev.stopPropagation();
+      this.act(el.dataset.a, el).catch(error => this.report(error));
+    });
+    for (const event of ["input", "change"]) root.addEventListener(event, ev => {
+      const el = ev.target;
+      if (!el.matches("input,textarea,select")) return;
+      this.edit(el, event).catch(error => this.report(error));
+    });
+    if (scroll) root.querySelector(".ge-body").scrollTop = scroll;
+    if (tree && root.querySelector(".ge-tree")) root.querySelector(".ge-tree").scrollTop = tree;
+    if (list) root.querySelector(".ge-banners").scrollTop = list;
+    if (tabs) root.querySelector(".ge-tabs").scrollLeft = tabs;
+    if (this._lastB !== this.sel) root.querySelector('.ge-banner[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+    this._lastTab = this.tab;
+    this._lastB = this.sel;
   }
-  touch(soft) { this.dirty = true; if (soft) { clearTimeout(this._rpT); this._rpT = setTimeout(() => this.refreshPreview(), 90); const h = this.element.querySelector(".ge-foot .hint"); if (h) h.textContent = "Modifications non enregistrées"; const sv = this.element.querySelector('[data-a="save"]'); if (sv) sv.disabled = false; return; } this._keepScroll = true; this.render(); }
-  refreshPreview() { const st = this.element?.querySelector(".ge-stage"); const b = this.b; if (!st || !b) return; const m = st.querySelector(".gw-main"); m.className = `gw-main${b.img?.bg ? "" : " gen"}${b.kind === "limited" ? " lim" : ""}`; m.style.setProperty("--b1", b.color); m.style.setProperty("--b2", b.color2); m.style.setProperty("--bg", bgOf(b)); m.innerHTML = bannerMainHTML(b, { ph: true }); this.bindDrag(st); }
-  bindStage(c) { const wrap = c.querySelector(".ge-stagewrap"), st = c.querySelector(".ge-stage"); if (!wrap || !st) return; const W = 1070, H = 730;
-    const fit = () => { const k = Math.min(1, Math.max(10, wrap.clientWidth - 2) / W); st.style.transform = `scale(${k})`; st.style.marginLeft = "0px"; wrap.style.height = (H * k) + 30 + "px"; this._k = k; }; fit(); this._ro?.disconnect(); this._ro = new ResizeObserver(fit); this._ro.observe(wrap);
-    this.bindDrag(st); }
-  bindDrag(st) { const el = st.querySelector('[data-drag="art"]'); if (!el) return; const b = this.b; const W = 1070, H = 730;
-    const sync = () => { el.style.left = b.art.x + "%"; el.style.top = b.art.y + "%"; el.style.setProperty("--sc", b.art.scale / 100); for (const k of ["x", "y", "scale"]) { const i = this.element.querySelector(`[data-p="art.${k}"]`); if (i) i.value = b.art[k]; } this.dirty = true; const sv = this.element.querySelector('[data-a="save"]'); if (sv) sv.disabled = false; };
+  updateTree() {
+    const tree = this.element?.querySelector(".ge-tree");
+    if (tree && this.b) tree.innerHTML = this.tree(this.b);
+  }
+  bindPicker(c) {
+    globalThis.MANHWA?.pickers?.bind(c);
+    c.querySelector("[data-cupick] .ms-rsel")?.addEventListener("change", () => this.saveUsers(c));
+    c.querySelector("[data-cupick] .ms-rin")?.addEventListener("focus", () => {
+      const list = c.querySelector('[data-cum="list"]');
+      if (list) list.checked = true;
+    });
+  }
+  saveUsers(c) {
+    const all = c.querySelector("[data-cum]:checked")?.dataset.cum === "all";
+    const ids = [...c.querySelectorAll("[data-cu]:checked")].map(x => x.dataset.cu)
+      .concat([...c.querySelectorAll('[data-cupick] input[name="cuser"]')].map(x => x.value));
+    c.querySelectorAll("[data-cu]").forEach(el => { el.disabled = all; });
+    return this.write("catalogueUsers", { all, ids });
+  }
+  async edit(el, event) {
+    const d = el.dataset, key = d.p, value = fieldValue(el), live = event === "input";
+    const continuous = ["text", "number", "textarea", "range", "color", "search"].includes(el.type);
+    if (d.tc && live && this.tv) {
+      clearTimeout(this._tvT);
+      this._tvT = setTimeout(() => {
+        const form = {};
+        this.element.querySelectorAll("[data-tc]").forEach(x => { form[x.dataset.tc] = x.type === "range" ? Number(x.value) / 100 : x.value; });
+        this.tv?.set(this.tvSkin(form));
+      }, 65);
+    }
+    if (key || d.u || d.k) {
+      if (live !== continuous) return;
+      if (d.k === "switch") return this.select(value);
+      if (d.k === "tier") { this.tier = value; return; }
+      if (d.k === "planetPicker") { this.pvSel = value; this.galSel = null; return this.render(); }
+      if (d.k === "galaxyPicker") { this.galSel = value; return this.render(); }
+      if (d.k === "catQ") {
+        this.catQ = value;
+        clearTimeout(this._catT);
+        this._catT = setTimeout(() => this.updateTree(), 180);
+        return;
+      }
+      if (d.u) {
+        const [type, index, field] = d.u.split(".");
+        const group = type === "g" ? "galaxies" : "planets";
+        const item = this.uni[group][Number(index)];
+        if (!item) return;
+        if (field === "preset") {
+          const preset = (type === "g" ? GALAXY_PRESETS : PLANET_PRESETS)[value];
+          if (preset) { const { label, name, ...props } = preset; Object.assign(item, props); }
+        }
+        item[field] = value;
+        if (field === "galaxy") this.galSel = value;
+        if (field === "name") {
+          const selector = type === "g" ? '[data-k="galaxyPicker"],[data-u$=".galaxy"]' : '[data-k="planetPicker"]';
+          for (const select of this.element.querySelectorAll(selector)) {
+            const option = [...select.options].find(x => x.value === item.id);
+            if (option) option.textContent = value;
+          }
+        }
+        return this.saveUni(["preset", "galaxy"].includes(field));
+      }
+      if (!key || !this.b) return;
+      set(this.b, key, value);
+      if (key === "season") this.cached = null;
+      this.touch(false);
+      if (this.tab === "rates") this.syncRates();
+      if (key === "skin" || key === "planet") this.pvUpdate();
+      if (key.startsWith("img.") || key === "trip.background") el.closest(".ge-file").querySelector('[data-a="clr"]').disabled = !value;
+      if (this.tab === "look" || this.tab === "voyage" || this.tab === "rules") {
+        clearTimeout(this._rpT);
+        this._rpT = setTimeout(() => this.refreshPreview(), key.startsWith("art.") ? 20 : 100);
+      }
+      return;
+    }
+    if (live) return;
+    if (d.cum || d.cu) return this.saveUsers(this.element);
+    if (d.g) {
+      await this.write(d.g, value);
+      if (d.g === "trainSkin") this.pvUpdate();
+    }
+    if (d.tc) {
+      await this.write("tramColors", colors => ({ ...tramColors(), ...colors, [d.tc]: el.type === "range" ? value / 100 : value }));
+      if (d.tc === "mode" && this.rendered) return this.render();
+    }
+    if (d.cl) return this.write("climax", obj => ({ ...obj, [d.cl]: Math.max(0, Math.min(12, value)) }));
+    if (d.gn) {
+      await this.write("fragNames", obj => ({ ...obj, [d.gn]: value }));
+      for (const option of this.element.querySelectorAll("[data-fc] option"))
+        if (option.value === d.gn) option.textContent = fragName(d.gn);
+    }
+    const r = d.fv || d.fc;
+    if (r) return this.write("fragValues", obj => {
+      const [type, amount] = obj[r] || DEFAULT_FRAG[r] || ["stellar", 1];
+      obj[r] = d.fv ? [type, Math.max(0, value)] : [value, amount];
+      return obj;
+    });
+  }
+
+
+  refreshPreview() {
+    const b = this.b;
+    if (!b || !this.element) return;
+    const panorama = this.element.querySelector(".ge-panorama");
+    if (panorama) panorama.innerHTML = this.panorama(b);
+    const card = this.element.querySelector('.ge-banner[aria-pressed="true"]');
+    if (card) {
+      card.querySelector("b").textContent = b.name || "Sans titre";
+      const small = card.querySelector("small");
+      small.lastChild.textContent = b.kind === "limited" ? "Limitée" : "Permanente";
+      const dot = small.querySelector(".ge-dot");
+      dot.dataset.live = String(bannerLive(b));
+      dot.title = visibility(b);
+      card.style.setProperty("--thumb", thumbOf(b).replaceAll("&amp;", "&"));
+    }
+    const option = this.element.querySelector('[data-k="switch"]')?.selectedOptions?.[0];
+    if (option) option.textContent = b.name || "Sans titre";
+    const stage = this.element.querySelector(".ge-stage");
+    if (!stage) return;
+    this.element.querySelector(".ge-art-tip").hidden = !b.img?.art;
+    const main = stage.querySelector(".gw-main");
+    main.style.setProperty("--b1", b.color);
+    main.style.setProperty("--b2", b.color2);
+    main.style.setProperty("--bg", bgOf(b).replaceAll("&amp;", "&"));
+    main.innerHTML = bannerMainHTML(b, { ph: true, pool: this.poolFor(b) });
+    this.bindDrag(stage);
+  }
+  bindStage(c) {
+    const wrap = c.querySelector(".ge-frame"), stage = c.querySelector(".ge-stage");
+    if (!wrap || !stage) return;
+    const fit = () => {
+      this._k = Math.max(1, wrap.clientWidth) / 1070;
+      stage.style.transform = `scale(${this._k})`;
+    };
+    fit();
+    this._ro = new ResizeObserver(fit);
+    this._ro.observe(wrap);
+    this.bindDrag(stage);
+  }
+  bindDrag(st) { const el = st.querySelector('[data-drag="art"]'); if (!el) return; const b = this.b; const W = 1070, H = 625;
+    const sync = () => { el.style.left = b.art.x + "%"; el.style.top = b.art.y + "%"; el.style.setProperty("--sc", b.art.scale / 100); for (const k of ["x", "y", "scale"]) { const i = this.element.querySelector(`[data-p="art.${k}"]`); if (i) i.value = b.art[k]; } this.touch(false); };
     el.addEventListener("pointerdown", ev => { ev.preventDefault(); el.setPointerCapture(ev.pointerId); el.classList.add("drag"); const x0 = ev.clientX, y0 = ev.clientY, ax = Number(b.art.x), ay = Number(b.art.y), k = this._k || 1;
       const mv = e => { b.art.x = Math.round(Math.max(0, Math.min(100, ax + (e.clientX - x0) / k / W * 100))); b.art.y = Math.round(Math.max(0, Math.min(100, ay + (e.clientY - y0) / k / H * 100))); sync(); };
-      const up = () => { el.classList.remove("drag"); el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); }; el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); });
+      const up = () => { el.classList.remove("drag"); el.removeEventListener("pointermove", mv); el.removeEventListener("lostpointercapture", up); }; el.addEventListener("pointermove", mv); el.addEventListener("lostpointercapture", up); });
     el.addEventListener("wheel", ev => { ev.preventDefault(); b.art.scale = Math.max(30, Math.min(220, Number(b.art.scale) + (ev.deltaY < 0 ? 4 : -4))); sync(); }, { passive: false }); }
+
   async close(options = {}) {
-    if (this.dirty && this.rendered) {
-      const keep = await DialogV2.wait({
-        window: { title: "Modifications des bannières" }, classes: ["gm-app", "gm-dialog"],
-        content: "<p>Enregistrer les modifications avant de fermer l’éditeur ?</p>",
-        buttons: [{ action: "save", label: "Enregistrer", default: true }, { action: "discard", label: "Abandonner" },
-          { action: "back", label: "Retour" }], rejectClose: false
-      });
-      if (keep !== "discard" && (keep !== "save" || !await this.saveBanners())) return this;
-    }
-    return super.close(options);
+    if (this.closing) return this;
+    this.closing = true;
+    try {
+      if (this.saving) await this.saving;
+      if (this.dirty && this.rendered) {
+        const keep = await DialogV2.wait({
+          window: { title: "Modifications des bannières" }, classes: ["gm-app", "gm-dialog"],
+          content: "<p>Enregistrer les modifications avant de fermer Édition ?</p>",
+          buttons: [{ action: "save", label: "Enregistrer", default: true }, { action: "discard", label: "Abandonner" },
+            { action: "back", label: "Retour" }], rejectClose: false
+        });
+        if (keep !== "discard" && (keep !== "save" || !await this.saveBanners())) return this;
+      }
+      await this.flushUni();
+      return await super.close(options);
+    } finally { this.closing = false; }
   }
   async _onClose() {
-    this._ro?.disconnect(); this.stopPreviews();
+    this._ro?.disconnect();
+    this._check?.abort();
+    this.stopPreviews();
     clearTimeout(this._rpT);
+    clearTimeout(this._catT);
+    clearTimeout(this._tvT);
+  }
+  async select(id) {
+    if (this.common) { await this.flushUni(); this.tab = "look"; }
+    this.sel = id;
+    return this.render();
+  }
+  async checkAssets(el) {
+    const box = this.element.querySelector(".ge-check");
+    const controller = this._check = new AbortController();
+    const files = Object.keys(ASSETS).filter(k => !localAsset(k));
+    const total = files.length;
+    const missing = [];
+    el.disabled = true;
+    box.textContent = "Vérification en cours…";
+    await this.settingsQueue;
+    if (!setting("assetPath")) {
+      box.textContent = "Aucun dossier choisi. Le voyage Express fonctionne sans le pack classique.";
+      el.disabled = false;
+      return;
+    }
+    const run = async () => {
+      while (files.length && !controller.signal.aborted) {
+        const k = files.pop(), src = asset(k);
+        try {
+          if (src && (await fetch(absUrl(src), { method: "HEAD", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) })).ok) continue;
+        } catch { /* URL inaccessible ou échec de la requête HEAD sur le CDN. */ }
+        missing.push(ASSETS[k]);
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, run));
+    if (controller.signal.aborted) return;
+    el.disabled = false;
+    box.textContent = missing.length ? `${missing.length} fichier(s) non vérifié(s) · ${missing.join(", ")}` : `${total} fichiers disponibles.`;
   }
   async act(a, el) {
+    const b = this.b, { id, t, k, v } = el.dataset;
+    if (a === "tab") {
+      if (this.common) await this.flushUni();
+      if (t === "univ" && this.tab !== "univ") this.uni = null;
+      this.tab = t;
+      this.cached = null;
+      return this.render();
+    }
+    if (a === "sel") return this.select(id);
+    if (a === "prize") { this.tab = "pool"; return this.render(); }
+    if (a === "travel") return previewTravel(clone(b), this.tier);
+    if (a === "backdrop") {
+      if (modeOf(b) === v) return;
+      set(b, "trip.backdrop", v);
+      return this.touch();
+    }
+    if (a === "preview3d") {
+      const area = el.nextElementSibling;
+      const show = area.hidden;
+      area.hidden = !show;
+      el.setAttribute("aria-expanded", String(show));
+      if (!show) return this.stopPreviews();
+      try { await this.pvMount(area); }
+      catch (error) {
+        console.warn(MOD, error);
+        ui.notifications.warn("Aperçu 3D indisponible.");
+      }
+      return;
+    }
+    if (a === "branch") {
+      if (!this.catQ?.trim()) {
+        this.openTypes[this.openTypes.has(v) ? "delete" : "add"](v);
+        this.updateTree();
+      }
+      return;
+    }
+    if (a === "check") return this.checkAssets(el);
+    if (a === "tcReset") {
+      await this.write("tramColors", { ...TRAM_COLOR_DEFAULTS, mode: tramColors().mode });
+      return this.render();
+    }
+    if (a === "add") {
+      if (this.common) await this.flushUni();
+      const nb = newBanner({ name: `Bannière ${this.list.length + 1}` });
+      this.list.push(nb);
+      this.tab = "look";
+      this.sel = nb.id;
+      return this.touch();
+    }
+    if (a === "uAdd") {
+      const u = this.uni;
+      if (k === "g") {
+        this.galSel = "g-" + uid();
+        u.galaxies.push({ ...GALAXY_PRESETS.astrale, id: this.galSel, preset: "astrale", name: "Nouvelle galaxie" });
+      } else {
+        const { label, ...defaults } = PLANET_PRESETS.geante;
+        this.pvSel = "p-" + uid();
+        u.planets.push({ id: this.pvSel, name: "Nouvelle planète", preset: "geante", galaxy: this.galSel, size: 1, img: "", ...defaults });
+      }
+      return this.saveUni(true);
+    }
+    if (a === "up" || a === "down") {
+      const i = this.list.findIndex(x => x.id === id), j = i + (a === "up" ? -1 : 1);
+      if (!this.list[i] || !this.list[j]) return;
+      [this.list[j], this.list[i]] = [this.list[i], this.list[j]];
+      return this.touch();
+    }
+    if (a === "rNorm") {
+      if (!normalize(b)) return ui.notifications.warn("Définis au moins un poids positif.");
+      return this.touch();
+    }
+    if (["catClr", "addIds", "rmId", "clrIds", "tog"].includes(a)) this.cached = null;
+
     if (a === "cuOpen") return game.modules.get("last-horizon-catalogue")?.api?.admin?.("opts");
-    if (a === "tcReset") { await game.settings.set(MOD, "tramColors", { ...TRAM_COLOR_DEFAULTS, mode: tramColors().mode }); this._keepScroll = true; return this.render(); }
-    const b = this.b; const id = el.dataset.id;
-    if (a === "tab") { this.tab = el.dataset.t; return this.render(); }
-    if (a === "uPv") { this.pvSel = el.dataset.id; this.pvUpdate(); this.element.querySelectorAll(".ucard.pl").forEach(x => x.classList.toggle("on", x.querySelector(`[data-id="${el.dataset.id}"]`) != null)); const s = this.uni.planets.find(x => x.id === el.dataset.id); const pv = this.element.querySelector(".upv"); if (pv && s) { pv.querySelector("b").textContent = s.name; pv.querySelector("small").textContent = galaxyOf(s, this.uni)?.name || ""; } return; }
-    if (a === "uAdd") { const u = this.uni; if (el.dataset.k === "g") u.galaxies.push({ id: "g-" + uid(), name: "Nouvelle galaxie", preset: "astrale", ...GALAXY_PRESETS.astrale, name: "Nouvelle galaxie" }); else { const { label, ...pp } = PLANET_PRESETS.geante; const id = "p-" + uid(); u.planets.push({ id, name: "Nouvelle planète", preset: "geante", galaxy: u.galaxies[0]?.id, size: 1, img: "", ...pp }); this.pvSel = id; } return this.saveUni(true); }
     if (a === "uDel") { const u = this.uni; const k = el.dataset.k === "g" ? "galaxies" : "planets"; if (u[k].length < 2) return ui.notifications.warn("Il en faut au moins une."); const it = u[k][Number(el.dataset.i)]; const ok = await DialogV2.confirm({ window: { title: "Supprimer" }, classes: ["gm-app", "gm-dialog"], content: `<p>Supprimer « ${esc(it.name)} » ?${k === "galaxies" ? " Ses planètes passeront dans la première galaxie restante." : " Les bannières qui l'utilisent prendront la première planète."}</p>` }); if (!ok) return;
       u[k].splice(Number(el.dataset.i), 1); if (k === "galaxies") for (const p of u.planets) if (p.galaxy === it.id) p.galaxy = u.galaxies[0].id; return this.saveUni(true); }
-    if (a === "uReset") { const ok = await DialogV2.confirm({ window: { title: "Univers d'origine" }, classes: ["gm-app", "gm-dialog"], content: "<p>Remettre les 6 galaxies et 10 planètes d'origine ? Tes réglages de l'Univers seront perdus.</p>" }); if (!ok) return; this.uni = foundry.utils.deepClone(DEFAULT_UNIVERSE); this.pvSel = null; return this.saveUni(true); }
-    if (a === "uImg") { const i = Number(el.dataset.i); const P = FP(); return new P({ type: "image", current: this.uni.planets[i]?.img || "", callback: path => { this.uni.planets[i].img = path; this.saveUni(true); } }).render(true); }
-    if (a === "sel") { this.sel = id; return this.render(); }
-    if (a === "add") { const nb = newBanner({ name: `Bannière ${this.list.length + 1}` }); this.list.push(nb); this.sel = nb.id; return this.touch(); }
+    if (a === "uReset") { const ok = await DialogV2.confirm({ window: { title: "Univers d'origine" }, classes: ["gm-app", "gm-dialog"], content: "<p>Remettre les 6 galaxies et 10 planètes d'origine ? Tes réglages de l'Univers seront perdus.</p>" }); if (!ok) return; this.uni = foundry.utils.deepClone(DEFAULT_UNIVERSE); this.pvSel = this.galSel = null; return this.saveUni(true); }
+    if (a === "uImg") {
+      const planet = this.uni.planets[Number(el.dataset.i)];
+      return new (FP())({ type: "image", current: planet.img || "", callback: path => {
+        if (!this.rendered || !this.uni?.planets.includes(planet)) return;
+        planet.img = path;
+        this.saveUni(true);
+      } }).render(true);
+    }
     if (a === "rerun") { const r = await DialogV2.wait({ window: { title: `Rerun — ${b.name}`, icon: "fa-solid fa-rotate" }, classes: ["gm-app", "gm-dialog"], content: `<div class="gm-form"><label>Durée (jours) <input type="number" name="d" min="1" max="365" value="14"></label><label class="gm-check"><input type="checkbox" name="tag" checked> Étiquette « Rerun »</label></div>`,
         buttons: [{ action: "ok", label: "Rouvrir", default: true, callback: (ev, btn) => ({ d: Math.max(1, Number(btn.form.d.value) || 14), tag: btn.form.tag.checked }) }, { action: "cancel", label: "Annuler" }], rejectClose: false });
       if (!r || r === "cancel") return; const loc = t => { const z = new Date(t - new Date(t).getTimezoneOffset() * 6e4); return z.toISOString().slice(0, 16); }; const now = Date.now();
       b.on = true; b.start = loc(now); b.end = loc(now + r.d * 864e5); b.reruns = (Number(b.reruns) || 0) + 1; if (r.tag) b.tag = "Rerun · " + (b.kind === "limited" ? "Synthèse limitée" : "Synthèse"); return this.touch(); }
     if (a === "dup") { const src = this.list.find(x => x.id === id); const nb = newBanner({ ...foundry.utils.deepClone(src), id: uid(), name: src.name + " (copie)" }); this.list.splice(this.list.indexOf(src) + 1, 0, nb); this.sel = nb.id; return this.touch(); }
-    if (a === "up") { const i = this.list.findIndex(x => x.id === id); if (i > 0) [this.list[i - 1], this.list[i]] = [this.list[i], this.list[i - 1]]; return this.touch(); }
     if (a === "del") { const x = this.list.find(y => y.id === id); const ok = await DialogV2.confirm({ window: { title: "Supprimer la bannière" }, content: `<p>Supprimer « ${esc(x.name)} » ?</p>`, classes: ["gm-app", "gm-dialog"] }); if (!ok) return; this.list = this.list.filter(y => y !== x); if (this.sel === id) this.sel = this.list[0]?.id || null; return this.touch(); }
-    if (a === "save") { if (!await this.saveBanners()) return; ui.notifications.info("Bannières enregistrées."); return this.render(); }
-    if (a === "open") { if (!await this.saveBanners()) return; this.render(); return (await import("./warp.js")).WarpApp.open({ banner: this.sel }); }
+    if (a === "save") {
+      if (await this.saveBanners()) ui.notifications.info("Bannières enregistrées.");
+      return;
+    }
+    if (a === "open") {
+      if (!await this.saveBanners()) return;
+      await this.flushUni();
+      return (await import("./warp.js")).WarpApp.open({ banner: this.sel });
+    }
     if (a === "pick") { const p = el.dataset.p; new (FP())({ type: "image", current: get(b, p) || "", callback: path => { foundry.utils.setProperty(b, p, path); this.touch(); } }).render(true); return; }
     if (a === "clr") { foundry.utils.setProperty(b, el.dataset.p, ""); return this.touch(); }
     if (a === "addIds") { const p = el.dataset.p; const ids = await catSearch({ title: { showcase: "Vitrine de la bannière", featured: "Objets à l'affiche", "pool.include": "Objets ajoutés à la bannière", "pool.exclude": "Objets exclus" }[p] || "Choisir dans le Catalogue", selected: get(b, p) || [] }); if (!ids) return; foundry.utils.setProperty(b, p, ids); return this.touch(); }
@@ -296,8 +1017,7 @@ export class EditorApp extends ApplicationV2 {
     if (a === "preset") { const P = RATE_PRESETS[el.dataset.k]; if (!P) return; b.rates = { ...P.rates }; b.pity = { ...b.pity, ...P.pity }; b.g10 = { ...b.g10, ...P.g10 }; ui.notifications.info(`Préréglage « ${P.name} » appliqué (taux, garantie, minimum sur 10).`); return this.touch(); }
     if (a === "rmId") { const p = el.dataset.p; foundry.utils.setProperty(b, p, (get(b, p) || []).filter(i => i !== el.dataset.id)); return this.touch(); }
     if (a === "rDef") { b.rates = { ...DEFAULT_RATES }; return this.touch(); }
-    if (a === "rNorm") { const s = rankList().reduce((t, r) => t + (Number(b.rates[r]) || 0), 0); if (s > 0) for (const r of rankList()) b.rates[r] = Math.round((Number(b.rates[r]) || 0) / s * 100 * 1000) / 1000; return this.touch(); }
-    if (a === "tog") { const p = el.dataset.p, v = el.dataset.v; const set = new Set(this.arr(b, p)); set.has(v) ? set.delete(v) : set.add(v); foundry.utils.setProperty(b, p, [...set]); return this.touch(); }
+    if (a === "tog") { const p = el.dataset.p, v = el.dataset.v; const set = new Set(arrayAt(b, p)); set.has(v) ? set.delete(v) : set.add(v); foundry.utils.setProperty(b, p, [...set]); return this.touch(); }
     if (a === "catClr") { b.pool.cats = []; return this.touch(); }
     if (a === "tkAdd") { const ids = await catSearch({ title: "Tickets acceptés par cette bannière" }); if (!ids?.length) return; for (const id of ids) if (!(b.tickets ||= []).some(t => t.ref === id)) { const e = itemById(id); b.tickets.push({ ref: id, pulls: /[x×]\s?10\b/i.test(e?.n || "") ? 10 : 1 }); } return this.touch(); }
     if (a === "tkName") { (b.tickets ||= []).push({ ref: "", pulls: 1 }); return this.touch(); }
@@ -305,8 +1025,6 @@ export class EditorApp extends ApplicationV2 {
     if (a === "tkVal") { b.tickets[Number(el.dataset.i)].pulls = Number(el.dataset.v); return this.touch(); }
     if (a === "tkDel") { b.tickets.splice(Number(el.dataset.i), 1); return this.touch(); }
     if (a === "tkPick") { const ids = await catSearch({ title: "Choisir le ticket", multi: false }); if (!ids?.length) return; b.tickets[Number(el.dataset.i)].ref = ids[0]; return this.touch(); }
-    if (a === "pickDir") { new (FP())({ type: "folder", current: setting("assetPath") || "", callback: async path => { await game.settings.set(MOD, "assetPath", path); this.render(); } }).render(true); return; }
-    if (a === "check") { const box = this.element.querySelector(".chk"); box.innerHTML = "<p class='hint'>Vérification…</p>"; const res = await Promise.all(Object.keys(ASSETS).map(async k => { const src = asset(k); try { const r = await fetch(src, { method: "HEAD" }); return [k, r.ok]; } catch (e) { return [k, false]; } })); const ko = res.filter(x => !x[1]); box.innerHTML = ko.length ? `<p class="ko">${ko.length} fichier(s) introuvable(s) : ${ko.map(x => esc(ASSETS[x[0]])).join(", ")}</p>` : `<p class="ok">Les ${res.length} fichiers sont bien là.</p>`; return; }
+    if (a === "pickDir") { new (FP())({ type: "folder", current: setting("assetPath") || "", callback: async path => { await this.write("assetPath", path); this.render(); } }).render(true); return; }
   }
-  async close(o) { if (this.dirty) { const ok = await DialogV2.confirm({ window: { title: "Modifications non enregistrées" }, content: "<p>Fermer sans enregistrer ?</p>", classes: ["gm-app", "gm-dialog"] }); if (!ok) return; } return super.close(o); }
 }

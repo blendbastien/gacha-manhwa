@@ -6,7 +6,8 @@ import { MOD, RANKS, RANK_COLORS, fmt, esc, absUrl, gi, setting, asset, prefetch
 import { lookFor } from "./universe.js";
 import { closeVolume, now, loadAll, Voice, toggleMute, outLatency, volPop } from "./audio.js";
 import { Lobby, medal, astrolabe } from "./lobby.js";
-import { Express } from "./express.js";
+import { Voyage } from "./voyage.js";
+import { DURATION, routeFor, rarest } from "./journey.js";
 
 
 const FILTER = {
@@ -174,7 +175,7 @@ export class Scene {
     this.reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
     this.mode = (this.demo && mode) || setting("sceneMode") || "express";
     if (this.reduced && this.mode !== "express") this.mode = "instant";
-    this.bnr = (show.banner?.id && bannerById(show.banner.id)) || show.banner || {};
+    this.bnr = (!this.demo && show.banner?.id && bannerById(show.banner.id)) || show.banner || {};
     const room = Lobby.current;
     this.prevFocus = room?.prevFocus || document.activeElement;
     if (room && observer && room.st.lid === show.lid) room.onLeave = () => this.destroy();
@@ -213,8 +214,14 @@ export class Scene {
     document.addEventListener("keydown", this._key, true);
     if (this.mode === "classic") return this.classic();
     if (this.mode === "express") {
-      this.sky = new Image();
-      this.sky.src = absUrl(`modules/${MOD}/assets/meridien.webp`);
+      this.rarity = rarest(this.res, this.demo && this.show.sampleCatalogue === false ? null : catDB());
+      this.route = routeFor(this.bnr, this.rarity.origin);
+      const sky = this.sky = new Image();
+      sky.onerror = () => {
+        sky.onerror = null;
+        if (this.sky === sky) sky.src = absUrl(`modules/${MOD}/assets/meridien.webp`);
+      };
+      sky.src = this.route.src;
       this.pass = new Image();
       this.pass.src = absUrl(`modules/${MOD}/assets/ticket-${this.bnr.kind === "limited" ? "premium" : "standard"}.webp`);
       this.primeArt(0);
@@ -283,16 +290,21 @@ export class Scene {
   startExpress() {
     this.phase = "voyage";
     this.el.className = "gr-voyage";
+    const trip = this.bnr.trip || {};
+    const galaxy = this.bnr.planet && trip.galaxy !== false && this.route.galaxy?.name;
+    const label = [trip.label, galaxy && galaxy !== this.route.from && galaxy].filter(Boolean).join(" · ");
     this.el.innerHTML = `${this.header(true)}
-      <canvas class="gr-journey" role="img" aria-label="Validation du ticket et voyage du Méridien"></canvas>
-      <div class="gr-flight"><span>${esc(this.bnr.trip?.on !== false && this.bnr.trip?.to || this.bnr.name)}</span><i></i></div>`;
+      <canvas class="gr-back" aria-hidden="true"></canvas>
+      <canvas class="gr-journey" role="img" aria-label="Le Méridien roule à pleine vitesse puis freine à quai"></canvas>
+      <canvas class="gr-glint" aria-hidden="true"></canvas>
+      ${trip.on === false ? "" : `<div class="gr-flight">${label ? `<small>${esc(label)}</small>` : ""}<span>${esc(this.route.from)} &nbsp; → &nbsp; ${esc(this.route.to)}</span><i></i></div>`}`;
     const finish = () => { if (this.el && this.phase === "voyage") this.advanceExpress(); };
     try {
-      this.express = new Express(this.el.querySelector("canvas"), {
-        ticket: this.pass, sky: this.sky, soft: this.reduced, tint: HINT[this.best] || HINT.low, hint: HINT[this.show.fake]
+      this.express = new Voyage(this.el, {
+        ticket: this.pass, sky: this.sky, route: this.route, soft: this.reduced, tint: this.rarity.color, hint: HINT[this.show.fake]
       });
       this.cue("express");
-      this.T.push(setTimeout(finish, 6680));
+      this.T.push(setTimeout(finish, DURATION * 1000 + 300));
       this.express.start(finish);
     } catch (e) {
       console.warn(MOD, "Voyage indisponible, révélation des objets", e);

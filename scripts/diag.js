@@ -22,6 +22,7 @@ export async function runDiag() {
   add(OK, "Révélation", esc(label) + (mode === "instant" ? " · choisissez Express pour voir le voyage" : ""));
   const files = [...new Set(Object.values(SFX)), "meridien", "i_ticketStd", "i_ticketLim"].map(localAsset);
   files.push(`modules/${MOD}/assets/meridien.webp`);
+  for (const name of ["planet", "solar", "city", "galaxy"]) files.push(`modules/${MOD}/assets/travel/${name}.webp`);
   const checked = await pool(files, 4, head);
   const count = checked.filter(Boolean).length;
   add(count === files.length ? OK : WARN, "Express du Méridien", `${count} / ${files.length} médias intégrés`);

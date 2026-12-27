@@ -56,6 +56,7 @@ export const SFX = Object.freeze({
 });
 export function localAsset(k) {
   if (k === "meridien") return `modules/${MOD}/assets/meridien.ogg`;
+  if (k === "express") return `modules/${MOD}/assets/sfx/express-22.ogg`;
   if (Object.hasOwn(SFX, k)) return `modules/${MOD}/assets/sfx/${SFX[k]}.ogg`;
   if (k === "i_ticketStd" || k === "i_ticketLim") return `modules/${MOD}/assets/ticket-${k === "i_ticketLim" ? "premium" : "standard"}.webp`;
   return "";

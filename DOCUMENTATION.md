@@ -1,4 +1,4 @@
-# Appel des Étoiles · Guide 2.1.0
+# Appel des Étoiles · Guide 2.2.0
 
 ## Joueurs
 
@@ -19,10 +19,12 @@ Le bouton aux curseurs dans la barre du haut indique le mode actif. Chaque joueu
 
 | Mode | Comportement |
 | --- | --- |
-| Express du Méridien | Mode par défaut. Voyage de 6,4 secondes puis découverte individuelle des lots. Les mouvements réduits conservent les étapes de la scène avec des déplacements et des éclats atténués. |
+| Express du Méridien | Mode par défaut. Voyage de 10,8 secondes puis découverte individuelle des lots. Les mouvements réduits conservent les étapes de la scène avec des déplacements et des éclats atténués. |
 | Révélation légère | Courte révélation du meilleur lot, puis résumé trié. Aucun moteur 3D ni vidéo. |
 | Résultats immédiats | Affiche directement les gains. Les anciens modes léger et classique l’utilisent lorsque les mouvements réduits sont demandés. |
 | Voyage classique | Cinématique historique, avec Hyperligne 2D ou 3D selon les réglages du poste. |
+
+Après le compostage, la caméra suit l’arrivée de la locomotive, plonge vers sa proue, longe les essieux puis s’arrête sur le quai. Après le freinage, la porte de la troisième voiture s’ouvre. La lumière prend la couleur de la plus haute rareté du Catalogue parmi tous les lots, doublons compris. Le meilleur rang sert de secours si aucune rareté n’est reconnue. Une fausse alerte réglée par le MJ peut modifier brièvement la lueur avant l’ouverture.
 
 Pendant le voyage, cliquez au centre ou utilisez **Entrée**, **Espace** ou **→** pour avancer d’une étape. **Tout passer** ou **Échap** ouvre le bilan. Appuyez sur **Échap** au bilan pour fermer. La synthèse a déjà été validée par le MJ au départ du train.
 
@@ -34,17 +36,22 @@ Les deux préférences de spectateurs suivent le compte Foundry. En mode solo, l
 
 Le système **Manhwa Sheet** est requis. La Boutique du Système, identifiée par `last-horizon-catalogue`, fournit les objets, icônes, rangs et blocs de vente. Notifications Manhwa est facultatif. En l’absence du Catalogue, les bannières sans lot restent consultables et aucun tirage vide n’est facturé. Les échanges de tickets virtuels restent disponibles.
 
-L’éditeur du MJ sépare les opérations en sept onglets.
+Le MJ ouvre **Édition** dans le synthétiseur. Choisissez une bannière à gauche ou utilisez **+** pour en créer une. Chaque bannière possède six onglets.
 
 | Onglet | Utilisation |
 | --- | --- |
-| Apparence | Nom, étiquette, texte, couleurs, fond, illustration, vignette et logo. Glissez une illustration personnelle dans l’aperçu et utilisez la molette pour la redimensionner. Le voyage classique possède sa propre destination. |
-| Contenu | Filtres de type, rang, catégorie, monde, blocs de Boutique, ajouts, exclusions, objets à l’affiche et vitrine. |
-| Taux | Taux par rang et préréglages de difficulté. Les préréglages incluent les garanties. |
-| Coûts & tickets | Prix du ×1 et du ×10, références des tickets acceptés et nombre de tirages par ticket. |
-| Règles | Calendrier, saison, réouverture, doublons, compteurs, garanties et annonces. |
-| Univers | Galaxies et planètes destinées au voyage classique. |
-| Réglages généraux | Pack externe, fragments, annonces, train, couleurs et options du menu. |
+| Bannière | Modifiez le nom, les textes et les illustrations. Faites glisser l’illustration dans l’aperçu et utilisez la molette pour la redimensionner. |
+| Voyage | Choisissez le départ, la planète, l’arrivée, le décor et l’habillage. Choisissez la rareté de l’essai puis lancez **Essai gratuit** pour voir le brouillon en mouvement. |
+| Lots | Sélectionnez les types, rangs, catégories, mondes et blocs. Gérez les ajouts, exclusions, objets à l’affiche et la vitrine. |
+| Taux | Réglez les poids par rang ou choisissez un préréglage incluant les garanties. |
+| Coûts | Fixez les prix ×1 et ×10, les tickets acceptés et le nombre de tirages par ticket. |
+| Règles | Réglez le calendrier, les saisons, les doublons, les compteurs, les garanties et les annonces. |
+
+En mode **Automatique**, le départ est prioritaire. Viennent ensuite les mondes filtrés et la destination. Si plusieurs mondes sont cochés, le monde du lot le plus rare est privilégié quand il en fait partie. Sans itinéraire ni filtre de monde, son origine détermine directement le paysage. En cas d’égalité, le premier lot de cette rareté est retenu.
+
+Astropolis et Nova donnent une vue urbaine, Éos un horizon planétaire, Pyros une éclipse et Andromeda une galaxie. Un nom inconnu reste associé au même décor. Un essai fictif sans itinéraire utilise la galaxie pour la bannière permanente et l’éclipse pour la limitée. Pour garder le même décor quel que soit le résultat, choisissez **Ville**, **Planète**, **Galaxie** ou **Image** et précisez votre propre panorama dans ce dernier cas.
+
+**Univers** gère les galaxies et les planètes. **Réglages** regroupe les options communes, dont les fragments, les annonces et les couleurs du train. Le bouton **Aperçu 3D** de l’ancien voyage utilise le pack classique sur demande. **Essai gratuit** joue l’Express intégré.
 
 Les modifications des bannières restent dans un brouillon jusqu’à **Enregistrer** ou **Voir la page**. Si un autre MJ enregistre entre-temps, la sauvegarde est refusée pour préserver son travail. Les réglages généraux, l’univers et les offres de la Boutique stellaire ont leur propre sauvegarde.
 
@@ -52,7 +59,7 @@ Dans **Boutique stellaire → Gérer**, créez une section et ajoutez des articl
 
 ## Illustrations
 
-Les deux tickets Orbis, le décor et les illustrations des lots sont livrés en WebP. Les 36 lots SSS du Catalogue 5.1.0 sont associés à leur identifiant. Les autres lots utilisent 250 illustrations partagées. Le module tient compte du type, de la catégorie, du sous-type et du nom, y compris pour de nouveaux objets. Quand aucun dessin ne correspond exactement, le module montre le sujet le plus proche de la famille.
+Les deux tickets Orbis, les quatre panoramas du voyage et les illustrations des lots sont livrés en WebP. Les 36 lots SSS du Catalogue 5.1.0 sont associés à leur identifiant. Les autres lots utilisent 250 illustrations partagées. Le module tient compte du type, de la catégorie, du sous-type et du nom, y compris pour de nouveaux objets. Quand aucun dessin ne correspond exactement, le module montre le sujet le plus proche de la famille.
 
 Les images personnalisées et les aperçus des cosmétiques restent prioritaires. Le MJ peut activer **Utiliser les icônes du Catalogue** pour retrouver l’ancienne présentation et son option haute définition. Le module ne remplace pas les images des objets déjà présents dans les inventaires.
 
@@ -66,11 +73,11 @@ Les images personnalisées et les aperçus des cosmétiques restent prioritaires
 
 ## Données et diagnostic
 
-La version 2.1.0 conserve les réglages du monde, les préférences utilisateur, les compteurs, le portefeuille, les offres et les identifiants de bannières existants. Le mode de révélation reste enregistré par poste. Les anciennes préférences 3D restent disponibles dans le voyage classique.
+La version 2.2.0 conserve les réglages du monde, les préférences utilisateur, les compteurs, le portefeuille, les offres et les identifiants de bannières existants. Le mode de révélation reste enregistré par poste. Les anciennes préférences 3D restent disponibles dans le voyage classique.
 
 Les opérations passent par le MJ et le verrou de personnage de la suite Manhwa. Les paiements et les compteurs sont regroupés. Si une opération sur les documents échoue, le module tente de restaurer les modifications précédentes. En cas de coupure, vérifiez l’historique et la fiche avant de relancer. Si une restauration est incomplète, une alerte est envoyée au MJ. Les reçus de déconstruction sont temporaires et limités aux 256 derniers tirages avec objets de la session du MJ. Un changement ou rechargement du MJ peut interrompre cette option. Les objets déjà remis restent sur la fiche.
 
-Le voyage du Méridien fonctionne sans moteur 3D et sans pack externe. Les anciens médias restent externes. Le dossier indiqué dans les réglages peut contenir `snd/`, `vid/`, `img/` et `3d/`. Lancez **Diagnostic** pour vérifier les médias intégrés et le son. En mode classique, le diagnostic contrôle aussi le pack externe et la 3D. Three.js r160 est fourni sous licence MIT dans `vendor/`.
+Le voyage du Méridien charge le moteur 3D au lancement et utilise un seul panorama par trajet. Si WebGL 2 manque, se coupe ou ralentit, une rame dessinée reprend le trajet. Le mode mouvements réduits utilise directement le rendu dessiné. Le son et les décors sont inclus. Les anciens médias restent externes. Le dossier indiqué dans les réglages peut contenir `snd/`, `vid/`, `img/` et `3d/`. Lancez **Diagnostic** pour vérifier les médias intégrés et le son. En mode classique, le diagnostic contrôle aussi le pack externe et la 3D. Three.js r160 est fourni sous licence MIT dans `vendor/`.
 
 ## Macros
 

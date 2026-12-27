@@ -1,10 +1,10 @@
-/* Le Méridien — ouverture autonome, sans dépendance au pack vidéo ou à WebGL.
- * Coordonnées en unités du cadre, origine au centre. Les distances de la rame et
- * des rails sont projetées à chaque image. Les nébuleuses sont précalculées. */
+/* Le Méridien — train projeté sur le calque transparent de secours.
+ * Le décor, le composteur et la révélation sont communs aux deux moteurs.
+ * Origine au centre du cadre ; distances de la rame et des rails en mètres. */
+import { DURATION, doorState, kinematics, ramp, ease } from "./journey.js";
+
 const TAU = Math.PI * 2;
 const clamp = x => Math.min(1, Math.max(0, x));
-const ramp = (t, a, b) => clamp((t - a) / (b - a));
-const ease = (t, a, b) => { const p = ramp(t, a, b); return p * p * (3 - 2 * p); };
 const fraction = x => x - Math.floor(x);
 const cyan = "#8ff9ff", ivory = "#fff4d1", gold = "#ffc567", navy = "#080d23";
 
@@ -33,7 +33,7 @@ function ring(g, r, fill, line, width = 1, a = 0, b = TAU) {
   if (line) { g.lineWidth = width; g.strokeStyle = line; g.stroke(); }
 }
 function glow(g, x, y, w, h, color, k = 1) {
-  if (k <= 0 || w < .1 || h < .1) return;
+  if (k <= 0 || w <= 0 || h <= 0) return;
   g.save();
   g.translate(x, y);
   g.scale(w, h);
@@ -52,55 +52,8 @@ function flare(g, x, y, r, color, k = 1) {
   g.globalCompositeOperation = "lighter";
   glow(g, x, y, r, r, color, .86);
   glow(g, x, y, 4 * r, r * .11, color);
-  glow(g, x, y, r * 2.5, 2, "#ffffff");
+  glow(g, x, y, r * 2.5, Math.min(2,r*.018), "#ffffff");
   star(g, x, y, r * .46, "#ffffff");
-  g.restore();
-}
-
-function sky(g, bg, w, h, offset) {
-  if (bg?.complete && bg.naturalWidth) {
-    const s = 1.2 * Math.max(w / bg.naturalWidth, h / bg.naturalHeight);
-    const bw = bg.naturalWidth * s, bh = bg.naturalHeight * s;
-    g.drawImage(bg, -bw * .5 + (.95 - offset) * .067 * w, -bh * .5 - offset * h * .04, bw, bh);
-    return;
-  }
-  // Réseau lent ou hors ligne, l'ouverture n'attend pas l'illustration.
-  g.fillStyle = linear(g, 0, -h / 2, 0, h / 2, "#030713", "#16275b", "#180e34", "#030213");
-  g.fillRect(-w / 2, -h / 2, w, h);
-  g.fillStyle = "#b1d5ff";
-  for (let j = 0; j < 220; j++) {
-    g.fillRect((fraction(13.5871 * j - offset * .1) - .5) * w, (fraction(2.8978 * j) - .5) * h, 1 + j % 3, 1 + j % 3);
-  }
-}
-
-function planet(g, x, y, s) {
-  g.save();
-  g.translate(x, y);
-  g.scale(s, s);
-  g.rotate(-.29);
-  glow(g, .0, .0, 305, 305, "#4cc9ff", .62);
-  const band = linear(g, -425, 0, 375, 0, "#558cff00", "#89eafe", "#fce0ff", "#46b4ff22");
-  function rings(a) {
-    g.save();
-    g.scale(1, .14);
-    for (const [radius, thickness] of [[322, 6], [351, 27], [375, 7], [410, 2]]) ring(g, radius, null, band, thickness, a, a + Math.PI);
-    g.restore();
-  }
-  rings(Math.PI);
-  ring(g, 184, colors(g.createRadialGradient(54, 63, 24, 45, 37, 235),
-    ["#040b23", "#0a1746", "#1a3871", "#2986be", "#c5f7ff"]), "#c9f3ff", 1.5);
-  g.save();
-  g.clip();
-  for (let j = 0; j < 19; j++) {
-    const d = j * 18 - 164;
-    g.fillStyle = j % 3 ? "#aadfff0a" : "#0a012522";
-    g.beginPath();
-    g.ellipse(32, d, 260, 3 + j % 4 * 3, .04, 0, TAU);
-    g.fill();
-  }
-  g.restore();
-  rings(0);
-  flare(g, -148, -109, 68, "#95fdff", .5);
   g.restore();
 }
 
@@ -130,7 +83,7 @@ function dial(g, r, angle, accent) {
   g.restore();
 }
 
-function checker(g, t, ticket, soft) {
+export function checker(g, t, ticket, soft) {
   const entry = 1 - Math.pow(1 - ramp(t, -.08, .68), 3);
   const punch = ease(t, .98, 1.15), open = ease(t, 1.19, 1.65);
   g.save();
@@ -182,57 +135,67 @@ function checker(g, t, ticket, soft) {
   g.restore();
 }
 
-// Travelling à hauteur des aiguillages. Le pas est constant dans l'espace,
-// donc les traverses et arceaux proches accélèrent naturellement vers les bords.
-function tracks(g, t, w, h, soft) {
-  const turn = (soft ? .1 : 1) * Math.sin((t - 1.8) * 2.8);
-  const x = .105 * w * turn, y = -.07 * h, speed = (t + (t - 1.48) ** 2) * (soft ? 1 : 5);
-  g.save();
-  g.translate(x, y);
-  g.rotate(-.08 * turn);
-  glow(g, 0, 0, 650, 330, "#3faaff", .83);
-  for (let j = 14; j >= 0; j--) {
-    const z = j + 1 - fraction(speed * .48), r = 630 / z;
-    if (r > 1400) continue;
-    g.globalAlpha = clamp(.2 + r / 480);
-    ring(g, r, null, "#00132a", r * .05);
-    ring(g, r * 1.02, null, "#efb26d", r * .009);
-    ring(g, r * .975, null, cyan, Math.max(r * .012, 1));
-    for (let k = 0; k < 6; k++) {
-      const a = k * TAU / 6 + .15 * j;
-      ring(g, r * 1.13, null, cyan, r * .01, a, a + .63);
-      if (j < 5) star(g, r * .98 * Math.cos(a), r * .98 * Math.sin(a), r * .052, ivory);
-    }
-  }
-  g.globalAlpha = 1;
-  poly(g, "#031330e0", 0, 0, 2100, 1900, -2100, 1900);
-  for (let j = 42; j >= 0; j--) {
-    const d = 1340 / (j + 1 - fraction(speed * 2.4));
-    if (d > h) continue;
-    poly(g, "#b8dcff87", -1.35 * d, d, 1.35 * d, d, 1.4 * d, d * 1.033, -1.4 * d, d * 1.033);
-    poly(g, "#1992c0", -.27 * d, d, 0, d * .89, .27 * d, d, 0, d * .94);
-  }
-  for (const side of [-1, 1]) {
-    g.save();
-    g.scale(side, 1);
-    poly(g, "#079ce5", 0, 0, 1020, 1100, 723, 1100);
-    poly(g, "#e5ffff", 0, 0, 923, 1100, 803, 1100);
-    poly(g, "#fff3c0", 0, 0, 1600, 1100, 1575, 1100);
-    poly(g, "#2db4ff", 0, 0, 1720, 1100, 1690, 1100);
-    g.restore();
-  }
-  flare(g, 0, 0, 193 + ease(t, 2.42, 2.84) * 490, cyan, .95);
-  g.restore();
+
+function rect(g, fill, x, y, w, h) {
+  g.fillStyle = fill;
+  g.fillRect(x, y, w, h);
 }
 
-function train(g, t, w, h, soft) {
-  const u = ramp(t, 2.64, 5);
-  const x = w * .295, y = -.08 * h;
-  const f = Math.min(1150, w * .69), track = 7.3;
-  const z = soft ? 17 - 9 * ease(u, 0, 1) : 33 - 23 * ease(u, .018, .53) - 109 * Math.pow(ramp(u, .48, 1), 2);
+// Vue depuis la dernière voiture. Les feux rouges filent sous la caméra.
+function tail(g, brass) {
+  for (const sign of [-1,1]) {
+    g.save();
+    g.scale(sign,1);
+    rect(g,navy,1.52,1.8,.46,.8);
+    rect(g,"#4876a5",1.56,2.38,.38,.09);
+    rect(g,"#13233b",.48,1.64,.95,.79);
+    rect(g,"#6282a2",.48,2.3,.95,.038);
+    g.restore();
+  }
+  poly(g, brass, -2.22, -1.65, -1.7,-2.36, 1.7,-2.36, 2.22,-1.65, 2.22,1.67, 1.94,2.14,-1.94,2.14,-2.22,1.67);
+  poly(g, linear(g,0,-2.3,0,2.08,"#5d85a8","#192a4a",navy,"#121f38"), -2.14,-1.6,-1.63,-2.29,1.63,-2.29,2.14,-1.6,2.14,1.6,1.9,2.07,-1.9,2.07,-2.14,1.6);
+  rect(g, navy,-2.12,-1.57,4.24,2.55);
+  rect(g, brass,-2.12,-1.58,4.24,.08);
+  rect(g, brass,-2.12,.96,4.24,.06);
+  rect(g, cyan,-2.12,1.62,4.24,.05);
+  for (const sign of [-1,1]) {
+    g.save();
+    g.scale(sign,1);
+    rect(g, brass, .87,-1.32,.93,1.78);
+    rect(g, linear(g,0,-1.3,0,.4,"#bc6740",ivory,gold,"#8a382f"), .93,-1.25,.81,1.66);
+    rect(g, navy,.91,-.76,.86,.06);
+    rect(g, navy,1.29,-1.26,.05,1.68);
+    poly(g,brass,.05,-1.39,.75,-.71,.75,-.52,.05,-1.24);
+    poly(g,brass,.05,.79,.75,.19,.75,.02,.05,.64);
+    poly(g,brass,.05,1.86,1.06,1.14,1.12,1.19,.05,1.98);
+    rect(g,brass,.035,-1.38,.05,2.73);
+    g.translate(1.46,1.29);
+    ring(g,.31,navy,brass,.06);
+    ring(g,.21,"#ff5135","#ff9c6a",.05);
+    flare(g,0,0,.93,"#ff3e1a");
+    g.restore();
+  }
+  g.translate(0,-.3);
+  ring(g,.56,navy,brass,.06);
+  ring(g,.46,"#163254",cyan,.02);
+  star(g,0,0,.82,ivory);
+  flare(g,0,0,.59,cyan,.72);
+}
+
+function train(g, t, w, h, soft, rear) {
+  const u = rear ? ramp(t, 1.45, 2.85) : ramp(t, 2.85, 4.28);
+  const a = soft ? .4 + u * .13 : u;
+  const f = Math.min(1.34 * h, .94 * w);
+  const frame = Math.min(w, h);
+  const x = w * (rear ? .11 + .16 * a : .29);
+  const y = -frame * (rear ? .19 + .127 * Math.sin(Math.PI*a) - .13 * a : .05);
+  const track = rear ? 2.3 + 4.8 * a : Math.min(7.6, .5 * w / f * 11 + 1.4);
+  const height = rear ? 7.4 - 4.2 * a : 3.2 - 1.55 * a;
+  const z = rear ? 18.2 - 15 * a - 15 * a * a : 24 - 15 * a * (2 - a) - 28 * a ** 6;
+  const pace = soft ? t * .06 : t;
   // Repère orthonormé en mètres. L'origine verticale est sur les rails.
   const X = (a, c) => (a - track) * f / c;
-  const Y = (b, c) => (2.96 - b) * f / c;
+  const Y = (b, c) => (height - b) * f / c;
   const side = (fill, a, b, d, m, n, e) => poly(g, fill,
     X(a, d), Y(b, d), X(a, e), Y(b, e), X(m, e), Y(n, e), X(m, d), Y(n, d));
   function panel(fill, a, b, d, m, n, e) {
@@ -244,7 +207,7 @@ function train(g, t, w, h, soft) {
     g.save();
     const r = f / c * .54;
     g.translate(X(2.31, c), Y(.62, c));
-    g.transform(5 * r / c, -2.34 * r / c, 0, r, 0, 0);
+    g.transform(5 * r / c, -(height - .62) * r / c, 0, r, 0, 0);
     ring(g, 1, "#070d23", "#4d7296", .12);
     ring(g, .81, "#151f36", "#edbc71", .06);
     ring(g, .65, null, cyan, .06);
@@ -258,8 +221,9 @@ function train(g, t, w, h, soft) {
     g.restore();
   }
   g.save();
+  if (!rear) g.scale(-1, 1);
   g.translate(x, y);
-  g.rotate(soft ? -.08 : -.05 - .17 * ease(u, .05, .6));
+  g.rotate(soft ? 0 : rear ? -.13 + .25 * a : .09 - .29 * a);
   const shine = linear(g, -w * .7, -h * .33, -w * .7, h * .33, "#fff8d6", "#d48736", "#fff4b1", "#94552c", "#e7b369");
   const steel = linear(g, 0, -h * .36, 0, h * .4, "#4594c4", "#1a426c", "#0c1a39", "#03051b", "#0c2243");
   const glass = linear(g, 0, -h * .15, 0, h * .026, "#b5dfff", "#fff7e2", "#fcce71", "#e98139");
@@ -270,23 +234,38 @@ function train(g, t, w, h, soft) {
   side("#ffdc99", 2.64, -.67, 1, 2.64, -.63, 500);
   if (!soft) {
     for (let i = 0; i < 16; i++) {
-      const d = 2.6 + 38 * fraction(i * .15 - .61 * t);
+      const d = 2.6 + 38 * fraction(i * .15 - .61 * pace);
       const b = (i % 5) * 1.13 + 4.5;
       side(i % 3 ? "#96ecff66" : "#fcfaffaa", 1.8, b, d, 1.8, b + .022, d + 6);
     }
   }
   for (let j = 32; j >= 0; j--) {
-    const d = 2.1 * (j + 1 - fraction(t * (soft ? .6 : 8)));
+    const d = 2.1 * (j + 1 - fraction(pace * 12));
     if (d > 2.5) side("#4888b8", -3.1, 0, d, 3.1, 0, d + .27);
   }
   for (const a of [-2.4, -1.7, 1.7, 2.4]) {
     side("#2386cd", a, .065, 1, a + .18, .065, 500);
     side(cyan, a, .12, 1, a + .085, .12, 500);
+    if (!soft) {
+      const d = 3 + 22*fraction(a*1.6+(rear ? -1 : 1)*t*1.33);
+      flare(g,X(a,d),Y(.12,d),.42*f/d,cyan,.67);
+    }
   }
   for (let j = 10; j >= 0; j--) {
-    const d = z + 4 + j * 13, e = d + 12.63, c = Math.max(1, d);
+    const d = z + (rear ? 0 : 4) + j * 13, e = d + 12.63, c = Math.max(1, d);
     if (e < 3) continue;
     // Carrosserie à pans coupés, suspensions, vitrage et marqueterie.
+    if (height > 4.97) {
+      side(steel, -1.68, 4.97, c, 1.68, 4.97, e);
+      side(steel, -1.68, 4.97, c, -2.15, 4.33, e);
+      for (const offset of [-1.4,1.32]) side(shine, offset, 5, c, offset + .08, 5, e);
+      for (let k=0; k<10 && c < 39; k++) {
+        const a = d + 1.2 + k * 1.06;
+        if (a < 2) continue;
+        side(navy,-.84,5,a,.84,5,a+.72);
+        side(k % 3 ? "#78b2da" : cyan,-.84,5.04,a,.84,5.04,a+.13);
+      }
+    }
     side("#090c20", 1.68, 4.79, c, 1.68, .47, e + .4);
     side(steel, 1.68, 4.97, c, 2.15, 4.33, e);
     side("#d4f7f8", 1.68, 4.97, c, 1.91, 4.79, e);
@@ -341,7 +320,13 @@ function train(g, t, w, h, soft) {
       side(cyan, 2.31, .66, a, 2.31, .59, a + 1.26);
     }
   }
-  if (z > -2.5) {
+  if (rear && z > 1) {
+    g.save();
+    g.translate(X(0,z), Y(2.6,z));
+    g.scale(f/z, f/z);
+    tail(g, metal(g, 2.4));
+    g.restore();
+  } else if (!rear && z > -2.5) {
     const d = Math.max(1, z), s = f / d;
     // Cabine vitrée et étrave en bec. Les baguettes se rejoignent sur un phare.
     panel(steel, 1.5, 4.01, d, 2.24, 4.35, z + 4.2);
@@ -414,147 +399,349 @@ function train(g, t, w, h, soft) {
       lamp, light, lamp - 6 * s, light - .12 * s, lamp - 6 * s, light + 4 * s);
     flare(g, X(0, d), Y(2.3, d), 1.77 * s, cyan);
   }
+  if (!soft) {
+    // Filés convergents, indépendants du nombre d’images par seconde.
+    for (let i=0; i<56; i++) {
+      const angle = 2.4 * i;
+      const p = fraction(i * .618 + (rear ? 1 : -1) * pace * (.86 + (i % 5) * .35));
+      const radius = (.13 + p * p) * frame;
+      const x = Math.cos(angle) * radius, y = Math.sin(angle) * radius;
+      const k = .087 + .29 * p;
+      poly(g, i % 4 ? "#83ddff5f" : "#ffda8aac", x, y, x * (1+k), y * (1+k), x-y*.002, y+x*.002);
+    }
+  }
   glow(g, 0, 0, f * .21, f * .15, "#9ed5ff", .66);
   g.restore();
 }
 
-function vault(g, t, color, soft) {
-  const turn = ease(t, 4.77, 5.79), open = ease(t, 5.6, 6.37);
-  const zoom = soft ? .97 : .7 + turn * .37 + 1.21 * open ** 2;
-  g.save();
-  g.scale(zoom, zoom);
-  const brass = metal(g, 445);
-  glow(g, 0, 0, 950, 850, color, .43);
-  ring(g, 436, "#050e24", brass, 8);
-  ring(g, 394, "#121c37", "#5588ac", 36);
-  dial(g, 405, (soft ? .12 : -1.08) * turn, color);
-  for (let j = 0; j < 12; j++) {
-    g.rotate(TAU / 12);
-    poly(g, brass, 0, -343, 60, -455, 30, -517, 0, -708, -30, -517, -60, -455);
-    poly(g, navy, 0, -356, 49, -453, 0, -637, -49, -453);
-    poly(g, color, 0, -426, 8, -460, 0, -580, -8, -460);
-    star(g, 0, -403, 22, ivory);
+// Les manetons suivent les roues. Les deux bielles gardent une longueur fixe.
+function chassis(g, phase, speed) {
+  const brass = metal(g, .93);
+  const steel = linear(g,0,-.8,0,.8,"#a9d8fa","#49678e","#c9eef5","#263e5e","#112344","#6ec4f2");
+  const dx = .41 * Math.cos(phase), dy = .41 * Math.sin(phase);
+  for (const x of [-2.08,0,2.08]) {
+    g.save();
+    g.translate(x,0);
+    ring(g,.85,"#020410","#081329",.08);
+    ring(g,.84,navy,steel,.095);
+    ring(g,.75,"#040619",brass,.036);
+    ring(g,.68,null,"#4188ac",.025);
+    g.save();
+    g.rotate(phase);
+    for(let i=0;i<10;i++) {
+      g.rotate(TAU/10);
+      poly(g,steel,.12,-.09,.73,-.052,.73,.067,.2,.08);
+      poly(g,"#183156",.16,-.05,.72,-.014,.72,.036,.16,.046);
+      rect(g,ivory,.74,-.034,.035,.068);
+    }
+    ring(g,.55,null,"#8ff9ffad",.013,-2,0);
+    ring(g,.63,null,"#cef9ff8a",.048,1,1.9);
+    ring(g,.6,null,brass,.105,2.25,4.03);
+    g.restore();
+    ring(g,.34,steel,"#030617",.04);
+    ring(g,.26,navy,brass,.05);
+    ring(g,.19,"#13274d",steel,.02);
+    ring(g,.1,cyan,"#46799c",.05);
+    // Jets de limaille orientés à l'opposé du déplacement.
+    if (speed) {
+      glow(g,0,.87,.94,.33,"#fd6e31",.77);
+      flare(g,0,.87,.38,"#ff973d");
+      for (let k=0;k<23;k++) {
+        const d = fraction(k * .618 - phase * (.064 + (k%4) * .013) + x*.047);
+        const j = -d * (1.4 + (k%5) * .32);
+        const y = .86 - (k%7) * .26 * (d - d*d*.81) + d*d*.16;
+        poly(g, k%3 ? "#ff9f4e" : "#ffebb6", j,y,j+.025,y+.011,j+.12+d*.18,y+.02+d*.04);
+      }
+    }
+    g.restore();
   }
   g.save();
-  ring(g, 348, color, null);
+  g.translate(dx,dy);
+  rect(g,"#040a17",-2.08,-.138,4.16,.313);
+  rect(g,brass,-2.08,-.122,4.16,.246);
+  rect(g,"#252b46",-2.08,-.069,4.16,.141);
+  rect(g,steel,-2.08,-.052,4.16,.057);
+  rect(g,ivory,-2.08,-.041,4.16,.009);
+  for(let i=0;i<3;i++) {
+    g.save();
+    g.translate((i-1)*2.08,0);
+    ring(g,.206,brass,"#060a17",.031);
+    ring(g,.14,navy,steel,.023);
+    ring(g,.087,"#7896ba",cyan,.019);
+    g.restore();
+  }
+  g.restore();
+}
+
+// Travelling au ras du rail.
+function wheels(g,t,w,h,soft) {
+  const u = ramp(t,4.28,5.7), d = soft ? .51 : u;
+  const phase = (soft ? 1.4 : 27) * u;
+  const s = Math.min(w * .47, h * (.31 - d*.1 + d*d*.205));
+  const span = (w + h) / s;
+  g.save();
+  g.rotate(soft ? 0 : -.095 + .21 * d);
+  g.scale(s,s);
+  g.translate((d-.55)*1.44, soft ? 0 : Math.sin(t*56)*.011);
+  rect(g,"#040716",-span,-span,span*2,span+.65);
+  rect(g,linear(g,0,-2.1,0,-.7,"#345579","#0b1831","#1f3a5e",navy),-span,-3,span*2,2.25);
+  rect(g,metal(g,1.9),-span,-1.23,span*2,.087);
+  rect(g,ivory,-span,-1.23,span*2,.019);
+  rect(g,"#386688",-span,-.932,span*2,.14);
+  rect(g,cyan,-span,-.87,span*2,.028);
+  for(let i=-5;i<=5;i++) {
+    const x = i * 1.04;
+    rect(g,"#071021",x-.35,-1.68,.7,.36);
+    rect(g,"#6585b3",x-.32,-1.67,.64,.041);
+    rect(g,"#795335",x-.32,-1.39,.64,.031);
+    star(g,x,-1.02,.108,gold);
+    rect(g,"#294260",x-.18,-.78,.36,1.24);
+    for(let j=0;j<7;j++) rect(g,j%2 ? "#254770" : "#6383a1",x-.22,-.62+j*.13,.44,.052);
+  }
+  rect(g,"#143259",-span,.865,span*2,.43);
+  rect(g,linear(g,0,.88,0,1.14,"#d1efff","#4584ad",navy,"#539fd6"),-span,.88,span*2,.27);
+  rect(g,cyan,-span,.88,span*2,.023);
+  rect(g,cyan,-span,1.18,span*2,.043);
+  for(let i=-6; i<=6; i++) {
+    const x = (i - fraction(phase*.56))*1.36;
+    poly(g,"#28436c",x,1.29,x+.43,1.29,x-.43,1.73,x-.9,1.73);
+    poly(g,"#76b1e2",x,1.29,x+.11,1.29,x-.78,1.73,x-.9,1.73);
+  }
+  chassis(g,phase,!soft);
+  if (!soft) {
+    for(let i=0;i<29;i++) {
+      const x = (fraction(i*.63 - u * (1.14 + i%3)) - .5) * span;
+      const y = fraction(i*.27)*4 - 2;
+      poly(g,i%4 ? "#83e5ff86" : "#ffecabce", x,y,x-.86-i%3*.39,y+.002,x,y+.012);
+    }
+    flare(g,(.54-u)*12,.84,.62,cyan,.73);
+  }
+  g.restore();
+}
+
+function windowPanel(g) {
+  rect(g,metal(g,1),-.595,-.84,1.19,1.68);
+  rect(g,"#070b1b",-.555,-.795,1.11,1.59);
+  rect(g,linear(g,0,-.71,0,.69,"#da9355",ivory,"#fff5b7","#ffd47f","#ea9355","#b5563e"),-.49,-.71,.98,1.4);
+  for (const sign of [-1,1]) {
+    g.save();
+    g.scale(sign,1);
+    poly(g,"#643443",.49,-.71,.33,-.71,.405,-.18,.49,.21);
+    poly(g,"#a55b4b",.45,-.71,.38,-.71,.46,-.08);
+    poly(g,"#8a4240",.49,.19,.41,.29,.357,.69,.49,.69);
+    poly(g,"#442642",.44,.69,.37,.45,.32,.412,.18,.412,.16,.69);
+    rect(g,"#ad7752",.18,.41,.15,.051);
+    g.restore();
+  }
+  rect(g,"#493038",-.49,-.43,.98,.054);
+  rect(g,"#493038",-.022,-.71,.044,1.4);
+  poly(g,"#f2fdff5a",-.49,.11,.08,-.69,.34,-.69,-.49,.53);
+  poly(g,"#fffefa5a",-.46,.69,.49,-.61,.49,-.47,-.338,.69);
+  rect(g,"#ffd683",-.595,.745,1.19,.088);
+  glow(g,0,-.07,.73,.84,gold,.29);
+}
+
+// Un seul vitrage précalculé, répété sur chaque voiture sans stocker la rame.
+function paneTexture() {
+  const c = document.createElement("canvas");
+  c.width = 224;
+  c.height = 286;
+  const g = c.getContext("2d");
+  g.setTransform(c.width/1.36,0,0,c.height/1.73,c.width/2,c.height/2);
+  windowPanel(g);
+  return c;
+}
+
+function carriage(g,extent,offset,pane,blur) {
+  const brass = metal(g,1.65);
+  const trim = linear(g,0,-1.83,0,1.78,"#754127","#ffe3a3","#ad6b37","#ffeeb4","#795239","#e8ba6e");
+  rect(g,linear(g,0,-2.05,0,1.84,"#405678","#264064","#101d38","#070e20","#14294b","#050a19"),-8.74,-2.05,17.48,3.87);
+  rect(g,linear(g,0,-2.05,0,-1.72,"#87afcf","#253957","#192749","#090d21"),-8.74,-2.05,17.48,.33);
+  for (const [y,thickness,color] of [[-1.96,.025,"#bbdef6"],[-1.81,.048,brass],[-1.48,.022,"#172c45"],[1.4,.045,cyan],[1.49,.084,brass],[1.72,.05,"#445574"]]) {
+    rect(g,color,-8.65,y,17.3,thickness);
+  }
+  for(const sign of [-1,1]) {
+    if (sign*offset + 1.15 > extent) continue;
+    g.save();
+    g.scale(sign,1);
+    rect(g,linear(g,0,-1.34,0,.59,"#b8b2a1","#fdf4d7","#bfab8f","#797060","#d4c6a9"),1.49,-1.34,6.94,1.93);
+    rect(g,brass,1.4,-1.43,7.04,.092);
+    rect(g,brass,1.4,.58,7.04,.134);
+    rect(g,ivory,1.4,.582,7.04,.023);
+    for (let i=0;i<5;i++) {
+      const x = 2.3 + i*1.32;
+      if (x-.72+offset*sign > extent) break;
+      if (x+.72+offset*sign < -extent) continue;
+      g.drawImage(pane,x-.68,-1.23,1.36,1.73);
+      poly(g,brass,x-.56,.78,x,1.111,x+.56,.78,x+.56,.85,x,1.205,x-.56,.85);
+      poly(g,"#5283aa",x-.56,.896,x,1.245,x+.56,.896,x+.56,.932,x,1.283,x-.56,.932);
+      star(g,x,.91,.129,ivory);
+    }
+    rect(g,trim,8.35,-1.68,.12,3.31);
+    rect(g,"#0b1325",8.65,-1.68,.361,3.44);
+    rect(g,"#32516a",8.68,-1.68,.065,3.44);
+    rect(g,"#223a51",8.82,-1.68,.05,3.44);
+    if (blur) {
+      // Filé horizontal pour atténuer le scintillement des montants à grande vitesse.
+      g.globalAlpha = blur;
+      rect(g,linear(g,0,-1.27,0,.49,"#281d32","#ffdda1","#ffce87","#d1895d","#562539"),1.49,-1.27,6.9,1.77);
+      g.globalAlpha = 1;
+    }
+    rect(g,trim,1.18,-1.73,.31,3.47);
+    rect(g,"#1e2d49",1.24,-1.62,.19,3.25);
+    rect(g,linear(g,0,-1.53,0,1.55,"#a59582",ivory,"#bca889",ivory,"#87634a"),1.27,-1.55,.13,3.1);
+    star(g,1.335,0,.065,navy);
+    g.restore();
+  }
+  rect(g,brass,-1.49,-1.74,2.98,.14);
+  rect(g,brass,-1.49,1.6,2.98,.14);
+  rect(g,ivory,-1.47,-1.641,2.94,.035);
+  rect(g,ivory,-1.47,1.605,2.94,.035);
+}
+
+function doors(g, tint, open, light) {
+  // Chaque demi-rosace part avec son vantail, dans l'épaisseur des montants.
+  const metalTrim = metal(g, 1.42);
+  g.save();
+  g.beginPath();
+  g.rect(-1.175,-1.6,2.35,3.2);
   g.clip();
-  glow(g, 0, 0, 460, 430, "#ffffff");
-  g.rotate(turn * (soft ? .03 : .48));
-  for (let i = 0; i < 10; i++) {
-    g.rotate(TAU / 10);
+  if (open) {
+    rect(g,tint,-1.18,-1.6,2.36,3.2);
+    glow(g,0,0,1.56,2.21,"#ffffff",.91);
+    rect(g,linear(g,-1.18,0,1.18,0,tint+"d9","#ffffff00","#ffffff80","#ffffff00",tint+"d9"),-1.18,-1.6,2.36,3.2);
+  }
+  for(const sign of [-1,1]) {
     g.save();
-    g.translate(0, -open * 430);
-    g.rotate(open * .35);
-    const blade = linear(g, 10, -95, 220, -248, "#0b1c34", "#2a4262", "#182139", "#152943", "#091628");
-    poly(g, blade, -16, -24, -98, -191, 8, -495, 351, -439, 66, -94, 15, 2);
-    poly(g, brass, -9, -23, -100, -188, -30, -371, -83, -193);
-    poly(g, color, -6, -14, -86, -183, -51, -137);
-    poly(g, "#c2eeff65", -42, -331, -65, -212, 7, -75, -49, -217);
-    poly(g, "#040923", 34, -335, -21, -220, 22, -137, 124, -331);
-    poly(g, color, 51, -335, -9, -229, 5, -194, 5, -222);
-    star(g, 39, -244, 22, ivory);
+    g.scale(sign,1);
+    g.translate(1.21*open,0);
+    rect(g,"#070d1d",0,-1.61,1.19,3.22);
+    rect(g,metalTrim,.026,-1.53,1.107,3.06);
+    rect(g,linear(g,-.1,-1.34,1.12,1.5,"#29486f","#0c1c37","#0b152a","#142747","#070e20"),.095,-1.47,.982,2.94);
+    for (const y of [-1,1]) {
+      g.save();
+      g.scale(1,y);
+      poly(g,metalTrim,.09,1.2,1.09,.27,1.09,.36,.09,1.29);
+      poly(g,ivory,.09,1.35,1.09,.42,1.09,.449,.09,1.38);
+      poly(g,"#3d5a78",.36,1.47,1.09,.79,1.09,.85,.427,1.47);
+      poly(g,"#273c59",.09,1.075,.967,.26,.893,.26,.09,1.01);
+      star(g,.872,1.242,.105,metalTrim);
+      g.restore();
+    }
+    rect(g,cyan,0,-1.6,.02,3.2);
+    if(light) {
+      g.globalAlpha = light;
+      rect(g,tint,0,-1.6,.075,3.2);
+      rect(g,tint,1.109,-1.5,.044,3);
+      rect(g,tint,.025,-1.526,1.08,.04);
+      rect(g,tint,.025,1.484,1.08,.04);
+      rect(g,linear(g,0,0,.39,0,tint+"d9",tint+"24",tint+"00"),0,-1.6,.39,3.2);
+      rect(g,"#ffffff",0,-1.6,.017,3.2);
+      g.globalAlpha = 1;
+    }
+    ring(g,.543,metalTrim,null,0,-Math.PI/2,Math.PI/2);
+    ring(g,.492,navy,ivory,.013,-Math.PI/2,Math.PI/2);
+    ring(g,.421,"#0a1a34",metalTrim,.047,-Math.PI/2,Math.PI/2);
+    ring(g,.334,null,cyan,.009,-Math.PI/2,Math.PI/2);
+    poly(g,ivory,0,-.72,.13,-.137,.489,0,.13,.137,0,.72);
+    poly(g,cyan,0,-.72,.13,-.137,0,0,.13,.137,0,.72);
+    if (light) {
+      g.globalAlpha = light;
+      ring(g,.418,null,tint,.057,-Math.PI/2,Math.PI/2);
+      poly(g,tint,0,-.72,.13,-.137,.489,0,.13,.137,0,.72);
+      poly(g,ivory,0,-.54,.085,-.092,.345,0,.085,.092,0,.54);
+      glow(g,0,0,.89,1.02,tint,.73);
+      g.globalAlpha = 1;
+    }
     g.restore();
   }
   g.restore();
-  dial(g, 324, .53 - turn * .82, color);
-  if (open < .7) {
-    g.save();
-    const s = 1 - open;
-    g.scale(s, s);
-    g.rotate(turn * 1.57);
-    ring(g, 105, navy, brass, 15);
-    ring(g, 89, "#182750", color, 2);
-    ring(g, 57, "#152853", brass, 9);
-    star(g, 0, 0, 118, brass);
-    star(g, 0, 0, 82, color);
-    g.restore();
+  if (light) {
+    glow(g,0,0,2.9,2.9,tint,.22*light);
+    for(const sign of [-1,1]) {
+      glow(g,sign*1.144,0,.42,2.55,tint,.49*light);
+      glow(g,0,sign*1.526,2.14,.42,tint,.38*light);
+      flare(g,sign*1.21*open,0,.42,tint,light*.42);
+    }
   }
-  flare(g, 0, 0, 74 + turn * 104 + open * 430, color, .7 + .28 * turn);
-  g.restore();
 }
 
-function trails(g, t, w, h, line) {
+function station(g,t,w,h,soft,tint,pane) {
+  const { zoom, open, light } = doorState(t,soft);
+  const u = 1-ramp(t,5.7,8);
+  const dx = soft ? -1.46*u*u : -kinematics(t).remaining;
+  const s = Math.min(w*.74,h*.63) / 2.35 * zoom;
+  const extent = w/(2*s), high = h/(2*s);
   g.save();
-  g.globalCompositeOperation = "lighter";
-  for (let j = 0; j < 71; j++) {
-    const a = j * 2.4, r = fraction(j * 9.11 + t * (.66 + j % 3 * .3));
-    const dx = Math.cos(a) * w, dy = Math.sin(a) * h;
-    const k = .08 + r * r;
-    g.globalAlpha = .1 + .68 * r;
-    const color = j % 3 ? cyan : gold;
-    if (line && j % 3) {
-      poly(g, color, dx * k, dy * k, dx * (k + .13), dy * (k + .13), dx * k - 1.2 * Math.sin(a), dy * k + 1.2 * Math.cos(a));
-    } else star(g, dx * k, dy * k, 1 + (j % 7) * r, color);
+  g.scale(s,s);
+  // Seule la voiture dont les portes s'ouvrent est tracée une fois au centre.
+  for(let i=Math.ceil((-extent-dx-9)/18); i<=Math.floor((extent-dx+9)/18);i++) {
+    g.save();
+    const x = dx + i*18;
+    g.translate(x,0);
+    if (high > 1.8) {
+      rect(g,"#060815",-8.2,1.77,16.4,.39);
+      for (const sign of [-1,1]) {
+        g.save();
+        g.translate(sign*6.28,2);
+        g.scale(.68,.68);
+        chassis(g,dx/.6,false);
+        g.restore();
+      }
+    }
+    carriage(g,extent,x,pane,soft ? 0 : .67*ease(u,.07,.63));
+    if (Math.abs(x) < extent+1.5) doors(g,tint,open,light);
+    g.restore();
+  }
+  if (high > 2.58) {
+    rect(g,"#0a1322",-extent,2.59,extent*2,.29);
+    rect(g,cyan,-extent,2.59,extent*2,.025);
+    rect(g,"#497b9e",-extent,2.73,extent*2,.054);
+  }
+  if (u && !soft) {
+    g.globalAlpha = Math.min(1,2*u);
+    for(let j=0; j<14; j++) {
+      const x = (fraction(j*.27+dx*.068)-.5) * (extent*2+2);
+      const y = (fraction(j*.62)-.5)*3.76;
+      poly(g,j%3 ? "#ffdea459" : "#97edff58",x,y,x-u*3,y+.01,x,y+.024);
+    }
+    glow(g,0,-.45,extent*1.85,.78,"#ffd287",u*.28);
+    glow(g,0,1.42,extent*2,.25,cyan,u*.48);
   }
   g.restore();
 }
 
-/** Une seule boucle temporelle, libérée dès le premier lot, même en cas d'erreur GPU. */
 export class Express {
-  constructor(canvas, { ticket, sky, soft, tint, hint }) {
+  constructor(canvas, { soft = false, tint = gold } = {}) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext("2d", { alpha: false });
+    this.ctx = canvas.getContext("2d", { alpha: true });
     if (!this.ctx) throw Error("Canvas 2D indisponible");
-    this.ticket = ticket;
     this.soft = soft;
     this.tint = tint;
-    this.hint = hint;
-    this.bg = sky;
+    this.pane = paneTexture();
     this.resize();
   }
 
   resize() {
     const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight);
-    const factor = Math.min(1, Math.sqrt(1050000 / (w * h)));
+    const factor = Math.min(1, Math.sqrt(1050000 / (w*h)));
     this.canvas.width = Math.round(w * factor);
     this.canvas.height = Math.round(h * factor);
-    this.w = Math.max(975, 900 * w / h);
-    this.h = this.w * h / w;
-    this.ctx.setTransform(this.canvas.width / this.w, 0, 0, this.canvas.height / this.h, this.canvas.width / 2, this.canvas.height / 2);
+    this.w = Math.max(975, 900 * w/h);
+    this.h = this.w * h/w;
+    this.ctx.setTransform(this.canvas.width / this.w, 0, 0, this.canvas.height / this.h, this.canvas.width/2, this.canvas.height/2);
   }
 
   draw(t) {
-    const { ctx: g, w, h, soft, bg } = this;
-    const late = ease(t, 4.69, 5);
-    const moving = ease(t, 1.35, 2.94) + ease(t, 2.96, 4.82);
-    const offset = (soft ? .05 : 1) * moving;
-    sky(g, bg, w, h, offset);
-    planet(g, (.29 - offset * .32) * w, h * (-.16 + offset * .026), Math.min(h / 860, w / 1470));
-    if (t <= 1.64) checker(g, t, this.ticket, soft);
-    else if (t < 2.8) tracks(g, t, w, h, soft);
-    else if (t < 4.86) train(g, t, w, h, soft);
-    else vault(g, t, t < 5.96 && this.hint ? this.hint : this.tint, soft);
-    if (!soft) trails(g, t, w, h, (t > 1.41 && t < 2.84) || t > 5.84);
-    const flash = Math.max(1 - Math.abs(t - 1.64) / .24, 1 - Math.abs(t - 2.8) / .19, 1 - Math.abs(t - 4.86) / .19, ease(t, 6.12, 6.4));
-    if (flash > 0) {
-      g.globalAlpha = flash * (soft ? .22 : .99);
-      g.fillStyle = late ? "#fff6e2" : "#ccf5ff";
-      g.fillRect(-w / 2, -h / 2, w, h);
-      g.globalAlpha = 1;
-    }
-  }
-
-  start(done) {
-    this.tick = time => {
-      const t = Math.max(0, (time - this.origin) * .001);
-      if (t >= 6.4) return done();
-      if (time - this.last >= (this.soft ? 39 : 19)) {
-        this.last = time;
-        try { this.draw(t); }
-        catch (error) { console.warn("Gacha Manhwa | Voyage interrompu", error); return done(); }
-      }
-      this.raf = requestAnimationFrame(this.tick);
-    };
-    this.origin = performance.now();
-    this.last = -Infinity;
-    this.resizer = () => this.resize();
-    window.addEventListener("resize", this.resizer);
-    this.tick(this.origin);
+    const { ctx: g, w, h, soft } = this;
+    g.clearRect(-w/2-1,-h/2-1,w+2,h+2);
+    if (t < 1.45 || t > DURATION) return;
+    if (t < 4.28) train(g,t,w,h,soft,t<2.85);
+    else if (t < 5.7) wheels(g,t,w,h,soft);
+    else station(g,t,w,h,soft,this.tint,this.pane);
   }
 
   destroy() {
-    if (this.raf != null) cancelAnimationFrame(this.raf);
-    if (this.resizer) window.removeEventListener("resize", this.resizer);
-    this.ticket = this.bg = this.canvas = this.ctx = this.tick = null;
+    this.canvas = this.ctx = this.pane = null;
   }
 }
