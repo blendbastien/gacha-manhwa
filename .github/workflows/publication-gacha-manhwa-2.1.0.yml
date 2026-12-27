@@ -1,0 +1,64 @@
+name: Publication Gacha Manhwa 2.1.0
+on:
+  push:
+    branches: ['codex/publication-v2.1.0']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'blendbastien/gacha-manhwa' && github.event.created
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 'd9e14cded1b600d256964f429646a7a110b30287'
+          persist-credentials: false
+      - name: Tester les tirages et contrôler les 329 fichiers installables
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "d9e14cded1b600d256964f429646a7a110b30287"
+          test "$(git rev-parse HEAD^{tree})" = "79ca482d73b45420b105bd11e4628424e238e696"
+          test "$(jq -r .version module.json)" = "2.1.0"
+          test "$(jq -r .id module.json)" = "gacha-manhwa"
+          echo 'daa1aa456074855a810a2da111b224739188e4d4ff78cf8e09302bbd9c85bc61  module.json' | sha256sum --check
+          printf '%s\n' '{"type":"module"}' > package.json
+          node --test tests/*.mjs
+          git archive --format=zip --prefix=gacha-manhwa/ -o gacha-manhwa.zip HEAD module.json scripts styles assets vendor README.md DOCUMENTATION.md
+          unzip -tq gacha-manhwa.zip
+          unzip -q gacha-manhwa.zip -d "$RUNNER_TEMP/paquet"
+          mod="$RUNNER_TEMP/paquet/gacha-manhwa"
+          test "$(find "$mod" -type f | wc -l)" -eq 329
+          cmp module.json "$mod/module.json"
+          digest="$(cd "$mod" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          test "$digest" = "8de292edac84906b4ad5bc9962e2cf8e2f2d1faafe0fbd7cb6f0d0ea402cff09"
+          sha256sum module.json gacha-manhwa.zip
+      - name: Publier Appel des Étoiles pour Foundry VTT 13 et The Forge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/blendbastien/gacha-manhwa/git/ref/heads/main --jq .object.sha)" = "d9e14cded1b600d256964f429646a7a110b30287"
+          test "$(gh api repos/blendbastien/gacha-manhwa/releases/latest --jq .tag_name)" = "v2.0.0"
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Express du Méridien
+
+          **Aperçu gratuit** sous les lots lance une démonstration sans débit ni modification de la fiche. Si un autre mode est enregistré, ouvrez le bouton des curseurs puis choisissez **Révélation des synthèses → Express du Méridien**.
+
+          - Le nouveau voyage de 6,4 secondes enchaîne le compostage du ticket, le passage de la rame et une porte aux couleurs du rang. Découvrez les lots un par un ou utilisez **Tout passer**. La réduction des mouvements conserve la scène avec des effets atténués.
+          - Les deux tickets Orbis, le décor, dix bruitages et l’ambiance instrumentale sont intégrés. Le voyage fonctionne sans pack externe et sans WebGL.
+          - Sur les 15 071 objets du Catalogue 5.1.0, les 36 SSS ont une illustration dédiée. Les autres entrées se partagent 250 illustrations selon leur famille. Les images personnalisées sont prioritaires.
+          - Le Synthétiseur et la Boutique stellaire ont de nouvelles commandes. La boutique présente les offres en cartes, calcule le prix et permet d’ajuster la quantité avec −, + et Max.
+          - Les bannières, les taux, les réglages, les soldes et les données des personnages sont conservés. Les modes léger, instantané et classique restent disponibles.
+
+          Rechargez le monde et reconnectez les joueurs après installation. [Manifeste Forge 2.1.0](https://github.com/blendbastien/gacha-manhwa/releases/download/v2.1.0/module.json) · [Guide](https://github.com/blendbastien/gacha-manhwa/blob/v2.1.0/DOCUMENTATION.md)
+
+          42 tests automatisés avec le Catalogue 5.1.0 et vérifications sous Chromium avec services Foundry simulés. Le fonctionnement dans un monde Forge réel reste à confirmer.
+          NOTES
+          gh release create v2.1.0 module.json gacha-manhwa.zip --target d9e14cded1b600d256964f429646a7a110b30287 --title "Gacha Manhwa 2.1.0 · Express du Méridien" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view v2.1.0 --json tagName,isDraft,assets,url
+          gh release download v2.1.0 --dir "$RUNNER_TEMP/controle"
+          cmp module.json "$RUNNER_TEMP/controle/module.json"
+          cmp gacha-manhwa.zip "$RUNNER_TEMP/controle/gacha-manhwa.zip"
